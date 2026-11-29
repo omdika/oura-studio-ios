@@ -710,14 +710,14 @@ class TSPLPrinterService: NSObject, ObservableObject {
         let qrX = 2
         let qrY = max(2, (labelHeightDots - qrDots) / 2)
         // QR data custom (bukan oura:/oura2:) agar tidak bentrok dengan resolusi produk saat di-scan.
-        let qrData = "\(sanitizeForTSPL(nama))|\(Int(harga))"
+        let qrData = "\(TSPLPrinterService.sanitizeForTSPL(nama))|\(Int(harga))"
         tsplCommands += "QRCODE \(qrX),\(qrY),L,\(cellWidth),A,0,M,20,\"\(qrData)\"\r\n"
 
         // Caption di kanan QR: Nama di atas, Harga di bawah.
         let textX = qrX + qrDots + 4
         let maxTextW = max(40, labelWidthDots - textX - 14)
-        let namaClean = sanitizeForTSPL(nama).isEmpty ? "-" : sanitizeForTSPL(nama)
-        let hargaClean = formatRupiah(harga)
+        let namaClean = TSPLPrinterService.sanitizeForTSPL(nama).isEmpty ? "-" : TSPLPrinterService.sanitizeForTSPL(nama)
+        let hargaClean = TSPLPrinterService.formatRupiah(harga)
 
         // Auto-shrink nama agar tidak terpotong kanan (font "3"→"2"→"1").
         let namaMax3 = max(4, maxTextW / 18)

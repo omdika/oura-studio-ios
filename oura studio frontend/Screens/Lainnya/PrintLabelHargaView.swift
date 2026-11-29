@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreBluetooth
 import CoreImage.CIFilterBuiltins
 
 /// Layar Cetak Label Harga (free-form) di tab Lainnya → segment "Cetak Label".
@@ -19,6 +20,65 @@ struct PrintLabelHargaView: View {
     @State private var harga: Double? = nil
     @State private var qty: Int = 1
     @State private var errorMsg: String?
+
+    @ViewBuilder
+    private var riwayatCetakSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Riwayat Cetak Label (\(historyStore.items.count))")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(OuraTheme.Colors.textSecondary)
+                    Spacer()
+                }
+
+                if historyStore.items.isEmpty {
+                    Text("Belum ada riwayat cetak. Cetak label untuk menyimpan riwayat di local device.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(OuraTheme.Colors.textTertiary)
+                } else {
+                    ForEach(historyStore.items, id: \.id) { item in
+                        Button {
+                            reuseItem(item)
+                        } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.nama)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(OuraTheme.Colors.textPrimary)
+                                        .lineLimit(1)
+                                    Text("Rp \(TSPLPrinterService.formatRupiah(item.harga))  ·  \(item.qty) pcs  ·  \(formatTanggal(item.tanggal))")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(OuraTheme.Colors.textSecondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(OuraTheme.Colors.textTertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 2)
+                    }
+                    .onDelete(perform: historyStore.remove)
+
+                    Button {
+                        showClearAlert = true
+                    } label: {
+                        Text("Hapus Semua Riwayat")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(OuraTheme.Colors.dangerText)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets())
+        } header: {
+            OuraSectionHeader(title: "Riwayat Cetak Label")
+        }
+    }
 
     var body: some View {
         Form {
@@ -165,61 +225,7 @@ struct PrintLabelHargaView: View {
             }
 
             // MARK: Section Riwayat Cetak
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Riwayat Cetak Label (\(historyStore.items.count))")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(OuraTheme.Colors.textSecondary)
-                        Spacer()
-                    }
-
-                    if historyStore.items.isEmpty {
-                        Text("Belum ada riwayat cetak. Cetak label untuk menyimpan riwayat di local device.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(OuraTheme.Colors.textTertiary)
-                    } else {
-                        ForEach(historyStore.items, id: \.id) { item in
-                            Button {
-                                reuseItem(item)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.nama)
-                                            .font(.system(size: 14, weight: .medium))
-                                            .foregroundStyle(OuraTheme.Colors.textPrimary)
-                                            .lineLimit(1)
-                                        Text("Rp \(TSPLPrinterService.formatRupiah(item.harga))  ·  \(item.qty) pcs  ·  \(formatTanggal(item.tanggal))")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(OuraTheme.Colors.textSecondary)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(OuraTheme.Colors.textTertiary)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.vertical, 2)
-                        }
-                        .onDelete(perform: historyStore.remove)
-
-                        Button {
-                            showClearAlert = true
-                        } label: {
-                            Text("Hapus Semua Riwayat")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(OuraTheme.Colors.dangerText)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                    }
-                }
-                .listRowInsets(EdgeInsets.zero)
-            } header: {
-                OuraSectionHeader(title: "Riwayat Cetak Label")
-            }
+            riwayatCetakSection
         }
         .alert("Hapus semua riwayat cetak?", isPresented: $showClearAlert) {
             Button("Hapus Semua", role: .destructive) { historyStore.removeAll() }

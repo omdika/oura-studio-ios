@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Riwayat satu kali cetak label harga (disimpan lokal di device agar bisa digunakan kembali).
 struct PrintLabelHistoryItem: Codable, Identifiable, Equatable {
