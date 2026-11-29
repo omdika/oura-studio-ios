@@ -4,12 +4,13 @@ struct LainnyaView: View {
     @EnvironmentObject private var appState: AppState
 
     enum SegmentTab: Int, CaseIterable {
-        case laporan, pengaturan, stokOpname
+        case laporan, pengaturan, stokOpname, cetakLabel
         var title: String {
             switch self {
             case .laporan: return "Laporan"
             case .pengaturan: return "Pengaturan"
             case .stokOpname: return "Stok Opname"
+            case .cetakLabel: return "Cetak Label"
             }
         }
     }
@@ -34,6 +35,8 @@ struct LainnyaView: View {
                     ReportsView()
                 } else if selectedTab == .pengaturan {
                     SettingsView()
+                } else if selectedTab == .cetakLabel {
+                    PrintLabelHargaView()
                 } else {
                     StokOpnameListView()
                 }

@@ -674,6 +674,91 @@ class TSPLPrinterService: NSObject, ObservableObject {
         connectionStatus = "Print command sent"
     }
 
+    /// Cetak label harga free-form (nama + harga) dengan format ukuran label thermal (QR-code size).
+    /// Layout cetak: QR Code di kiri, Nama di atas (baris 1), Harga di bawah nama (baris 2) di kanan QR.
+    /// Data QR berisi "nama|harga" agar bisa dibaca ulang bila diperlukan.
+    func printPriceLabel(nama: String, harga: Double, width: Double, height: Double, gap: Double, quantity: Int) {
+        guard let peripheral = connectedPeripheral, let characteristic = writableCharacteristic else {
+            print("Printer not connected or writable characteristic not found.")
+            connectionStatus = "Print Error: Not connected or no writable characteristic"
+            return
+        }
+
+        connectionStatus = "Printing..."
+
+        var tsplCommands = ""
+
+        // Setup commands
+        tsplCommands += "SIZE \(width) mm,\(height) mm\r\n"
+        tsplCommands += "GAP \(gap) mm,0 mm\r\n"
+        tsplCommands += "CLS\r\n"
+        tsplCommands += "DIRECTION 1\r\n"
+        tsplCommands += "REFERENCE 0,0\r\n"
+        tsplCommands += "SET TEAR ON\r\n"
+
+        // QR Code — kiri, ukuran menyesuaikan tinggi label (pola yang sama dengan printLabel).
+        let dotsPerMM = 8 // 203 dpi
+        let labelHeightDots = Int(height * Double(dotsPerMM))
+        let labelWidthDots = Int(width * Double(dotsPerMM))
+        let qrModules = 29
+        var cellWidth = 4
+        while cellWidth > 2 && qrModules * cellWidth > labelHeightDots - 4 {
+            cellWidth -= 1
+        }
+        let qrDots = qrModules * cellWidth
+
+        let qrX = 2
+        let qrY = max(2, (labelHeightDots - qrDots) / 2)
+        // QR data custom (bukan oura:/oura2:) agar tidak bentrok dengan resolusi produk saat di-scan.
+        let qrData = "\(sanitizeForTSPL(nama))|\(Int(harga))"
+        tsplCommands += "QRCODE \(qrX),\(qrY),L,\(cellWidth),A,0,M,20,\"\(qrData)\"\r\n"
+
+        // Caption di kanan QR: Nama di atas, Harga di bawah.
+        let textX = qrX + qrDots + 4
+        let maxTextW = max(40, labelWidthDots - textX - 14)
+        let namaClean = sanitizeForTSPL(nama).isEmpty ? "-" : sanitizeForTSPL(nama)
+        let hargaClean = formatRupiah(harga)
+
+        // Auto-shrink nama agar tidak terpotong kanan (font "3"→"2"→"1").
+        let namaMax3 = max(4, maxTextW / 18)
+        let namaMax2 = max(4, maxTextW / 15)
+        let namaMax1 = max(4, maxTextW / 10)
+        var y = 2
+        if namaClean.count <= namaMax3 {
+            tsplCommands += "TEXT \(textX),\(y),\"3\",0,1,1,\"\(namaClean)\"\r\n"
+            y += 30
+        } else if namaClean.count <= namaMax2 {
+            tsplCommands += "TEXT \(textX),\(y),\"2\",0,1,1,\"\(namaClean)\"\r\n"
+            y += 26
+        } else {
+            let t = namaClean.count > namaMax1 ? String(namaClean.prefix(max(0, namaMax1 - 3))) + "..." : namaClean
+            tsplCommands += "TEXT \(textX),\(y),\"1\",0,1,1,\"\(t)\"\r\n"
+            y += 20
+        }
+
+        // Harga di bawah nama (bold, font "2").
+        tsplCommands += "TEXT \(textX),\(y),\"2\",0,1,1,\"\(hargaClean)\"\r\n"
+
+        // Print command
+        tsplCommands += "PRINT \(quantity),1\r\n"
+
+        print("Generated TSPL Price Label Commands:\n\(tsplCommands)")
+
+        guard let data = tsplCommands.data(using: .ascii, allowLossyConversion: true) else {
+            connectionStatus = "Gagal memproses data label harga"
+            return
+        }
+        let writeType: CBCharacteristicWriteType = characteristic.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        let chunkSize = peripheral.maximumWriteValueLength(for: writeType)
+        var offset = 0
+        while offset < data.count {
+            let chunk = data.subdata(in: offset..<min(offset + chunkSize, data.count))
+            peripheral.writeValue(chunk, for: characteristic, type: writeType)
+            offset += chunkSize
+        }
+        connectionStatus = "Print command sent"
+    }
+
 }
 
 // MARK: - CBCentralManagerDelegate
