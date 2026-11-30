@@ -125,7 +125,7 @@ struct PrintLabelHargaView: View {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     // Nama di atas, Harga di bawah (tanpa QR)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(nama.isEmpty ? "-" : nama)
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(OuraTheme.Colors.textPrimary)
