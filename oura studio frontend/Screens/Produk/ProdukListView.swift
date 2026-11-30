@@ -5,7 +5,9 @@ struct ProdukListView: View {
     @EnvironmentObject private var api: APIService
 
     @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
-    @AppStorage("eventPriceAdjustmentAmount") private var eventAdjustmentAmount: Double = 0.0
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     @State private var products: [Product] = []
     @State private var allSizes: [ProductSizeDetail] = []
@@ -980,7 +982,9 @@ private actor CoverFetchLimiter {
 private struct ProductGroupRow: View {
     @EnvironmentObject private var api: APIService
     @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
-    @AppStorage("eventPriceAdjustmentAmount") private var eventAdjustmentAmount: Double = 0.0
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     let product: Product
     let sizes: [ProductSizeDetail]
@@ -1010,6 +1014,7 @@ private struct ProductGroupRow: View {
     private struct SizeGroup: Identifiable {
         let sizeLabel: String
         let variants: [ProductSizeDetail]
+        let productCategory: String?
         var id: String { sizeLabel }
         var totalStock: Int { variants.reduce(0) { $0 + $1.currentStockQty } }
         // Falls back to all variants when none have a fabric variant name (e.g. a size created
@@ -1026,8 +1031,15 @@ private struct ProductGroupRow: View {
             let basePrice = displayVariants.compactMap { $0.sellingPrice }.min()
             guard let basePrice = basePrice else { return nil }
             let isEventActive = UserDefaults.standard.bool(forKey: "eventPriceAdjustmentActive")
-            let eventAdjustmentAmount = UserDefaults.standard.double(forKey: "eventPriceAdjustmentAmount")
-            return basePrice + (isEventActive ? eventAdjustmentAmount : 0)
+            guard isEventActive else { return basePrice }
+            let scrunchieAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentScrunchie")
+            let pouchAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentPouch")
+            let allAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentAll")
+            switch (productCategory ?? "").lowercased() {
+            case "scrunchie": return basePrice + scrunchieAmt
+            case "pouch":     return basePrice + pouchAmt
+            default:          return basePrice + allAmt
+            }
         }
         // Flags a size that's completely unconfigured — no stock and no price set on any variant —
         // e.g. right after "Simpan Tanpa Resep" before the user has filled anything in.
@@ -1040,7 +1052,8 @@ private struct ProductGroupRow: View {
             .map { label, variants in
                 SizeGroup(
                     sizeLabel: label,
-                    variants: variants.sorted { $0.displayLabel < $1.displayLabel }
+                    variants: variants.sorted { $0.displayLabel < $1.displayLabel },
+                    productCategory: product.category
                 )
             }
             .sorted { sizeLabelSortKey($0.sizeLabel) < sizeLabelSortKey($1.sizeLabel) }

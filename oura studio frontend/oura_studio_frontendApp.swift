@@ -30,6 +30,11 @@ struct OuraStudioApp: App {
             .onOpenURL { url in
                 GIDSignIn.sharedInstance.handle(url)
             }
+            .task(id: appState.isAuthenticated) {
+                if appState.isAuthenticated {
+                    await appState.preloadProductCategory()
+                }
+            }
         }
     }
 }

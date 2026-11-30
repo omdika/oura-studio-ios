@@ -31,10 +31,7 @@ struct ProdukSizeGroup: Identifiable {
     var isAnyMenipis: Bool { displayVariants.contains { $0.isLowStock && $0.currentStockQty > 0 } }
     var lowestPrice: Double? {
         let basePrice = displayVariants.compactMap { $0.sellingPrice }.min()
-        guard let basePrice = basePrice else { return nil }
-        let isEventActive = UserDefaults.standard.bool(forKey: "eventPriceAdjustmentActive")
-        let eventAdjustmentAmount = UserDefaults.standard.double(forKey: "eventPriceAdjustmentAmount")
-        return basePrice + (isEventActive ? eventAdjustmentAmount : 0)
+        return basePrice  // harga dasar; penyesuaian event diterapkan di View layer via product.category
     }
     // Flags a size that's completely unconfigured — no stock and no price set on any variant —
     // e.g. right after "Simpan Tanpa Resep" before the user has filled anything in.
@@ -55,6 +52,7 @@ func makeSizeGroups(from sizes: [ProductSizeDetail]) -> [ProdukSizeGroup] {
 struct ProdukDetailView: View {
     @EnvironmentObject private var api: APIService
     @EnvironmentObject private var tsplPrinterService: TSPLPrinterService
+    @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
     // Thermal Printer Settings (from AppStorage)
@@ -63,6 +61,22 @@ struct ProdukDetailView: View {
     @AppStorage("labelGap") private var labelGap: Double = 2.0
     @AppStorage("printerUUIDString") private var printerUUIDString: String = ""
     @AppStorage("printerName") private var printerName: String = ""
+
+    @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
+
+    /// Penyesuaian harga berdasarkan kategori produk ini (scrunchie / pouch / all).
+    private var eventAdjustmentForProduct: Double {
+        guard isEventActive else { return 0.0 }
+        switch product.category?.lowercased() {
+        case "scrunchie": return eventAdjustmentScrunchie
+        case "pouch":     return eventAdjustmentPouch
+        default:          return eventAdjustmentAll
+        }
+    }
+
     @State private var isShowingPrintPreview: Bool = false
 
     let product: Product
@@ -769,10 +783,25 @@ struct ProdukDetailView: View {
 // MARK: - Size group row (used in ProdukDetailView sizesSection)
 
 private struct SizeGroupRow: View {
+    @EnvironmentObject private var appState: AppState
     @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
-    @AppStorage("eventPriceAdjustmentAmount") private var eventAdjustmentAmount: Double = 0.0
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     let group: ProdukSizeGroup
+
+    /// Penyesuaian harga berdasarkan kategori produk dalam grup ini.
+    private var eventAdjustmentForGroup: Double {
+        guard isEventActive else { return 0.0 }
+        let category: String? = if let id = group.variants.first?.productId { appState.productCategoryById[id] ?? nil } else { nil }
+        let catStr = category ?? ""
+        switch catStr.lowercased() {
+        case "scrunchie": return eventAdjustmentScrunchie
+        case "pouch":     return eventAdjustmentPouch
+        default:          return eventAdjustmentAll
+        }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -817,8 +846,8 @@ private struct SizeGroupRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
-                if let price = group.lowestPrice {
-                    Text(price.rupiahFormatted)
+                if let basePrice = group.lowestPrice {
+                    Text((basePrice + eventAdjustmentForGroup).rupiahFormatted)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(OuraTheme.Colors.textPrimary)
                 } else {
@@ -844,10 +873,25 @@ private struct SizeGroupRow: View {
 // MARK: - Variant row (used in ProdukSizeGroupView)
 
 struct ProdukVariantRow: View {
+    @EnvironmentObject private var appState: AppState
     @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
-    @AppStorage("eventPriceAdjustmentAmount") private var eventAdjustmentAmount: Double = 0.0
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     let size: ProductSizeDetail
+
+    /// Ambil kategori produk dari kamus AppState; fallback "all" jika belum ada.
+    private var eventAdjustmentForSize: Double {
+        guard isEventActive else { return 0.0 }
+        let category: String? = appState.productCategoryById[size.productId] ?? nil
+        let catStr = category ?? ""
+        switch catStr.lowercased() {
+        case "scrunchie": return eventAdjustmentScrunchie
+        case "pouch":     return eventAdjustmentPouch
+        default:          return eventAdjustmentAll
+        }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -894,7 +938,7 @@ struct ProdukVariantRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
                 if let price = size.sellingPrice {
-                    let displayedPrice = price + (isEventActive ? eventAdjustmentAmount : 0)
+                    let displayedPrice = price + (isEventActive ? eventAdjustmentForSize : 0)
                     Text(displayedPrice.rupiahFormatted)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(OuraTheme.Colors.textPrimary)
@@ -1473,7 +1517,9 @@ private struct FabricPickerSheet: View {
 struct ProdukSizeDetailView: View {
     @EnvironmentObject private var api: APIService
     @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
-    @AppStorage("eventPriceAdjustmentAmount") private var eventAdjustmentAmount: Double = 0.0
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     let productSize: ProductSizeDetail
     var onProductChanged: (() -> Void)? = nil
@@ -1482,6 +1528,16 @@ struct ProdukSizeDetailView: View {
     /// v3.73: product category, passed from ProdukDetailView when known. When nil, resolved
     /// by SKU in `.task` so the scrunchie default price also applies from QR/Beranda/Reports.
     @State private var resolvedCategory: String?
+
+    /// Penyesuaian harga berdasarkan resolvedCategory (scrunchie / pouch / all).
+    private var eventAdjustmentForSize: Double {
+        guard isEventActive else { return 0.0 }
+        switch resolvedCategory?.lowercased() {
+        case "scrunchie": return eventAdjustmentScrunchie
+        case "pouch":     return eventAdjustmentPouch
+        default:          return eventAdjustmentAll
+        }
+    }
     @State private var isEditing = false
     @State private var editSellingPrice: Double?
     @State private var editReorderMin: Double?
@@ -1989,7 +2045,7 @@ struct ProdukSizeDetailView: View {
             } else {
                 if let fabric = size.fabricVariantName { infoRow("Jenis Kain", value: fabric) }
                 if let price = size.sellingPrice {
-                    let displayedPrice = price + (isEventActive ? eventAdjustmentAmount : 0)
+                    let displayedPrice = price + eventAdjustmentForSize
                     infoRow("Harga Jual", value: displayedPrice.rupiahFormatted)
                 }
                 if let margin = size.marginPct { infoRow("Margin", value: String(format: "%.1f%%", margin * 100)) }

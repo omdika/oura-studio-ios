@@ -8,6 +8,7 @@ enum APIError: LocalizedError {
     case decodingError(Error)
     case networkError(Error)
     case conflict(String)
+    case notFound
 
     var errorDescription: String? {
         switch self {
@@ -17,6 +18,7 @@ enum APIError: LocalizedError {
         case .decodingError(let e):   return "Decode error: \(e.localizedDescription)"
         case .networkError(let e):    return "Koneksi gagal: \(e.localizedDescription)"
         case .conflict(let m):        return m
+        case .notFound:               return "Data tidak ditemukan"
         }
     }
 }
@@ -318,8 +320,23 @@ class APIService: ObservableObject {
 
     func getProducts() async throws -> [Product] {
         if useMock { return try await MockAPIService.shared.getProducts() }
-        let res: PaginatedResponse<Product> = try await get(path: "/products?page=1&limit=500")
-        return res.data
+        // Paginate semua produk (tanpa limit 500) untuk membangun kamus kategori lengkap.
+        var all: [Product] = []
+        var page = 1
+        while page <= 20 {
+            let res: PaginatedResponse<Product> = try await get(path: "/products?page=\(page)&limit=500")
+            all.append(contentsOf: res.data)
+            if res.nextPage == nil || res.data.isEmpty { break }
+            page += 1
+        }
+        return all
+    }
+
+    /// Ambil satu produk berdasarkan ID (termasuk kategori). Digunakan sebagai fallback
+    /// saat produk belum ada di kamus preload (mis. produk baru / di luar 500 pertama).
+    func getProductById(id: UUID) async throws -> Product {
+        if useMock { return try await MockAPIService.shared.getProductById(id: id) }
+        return try await get(path: "/products/\(id.uuidString)")
     }
 
     func createProduct(name: String, sku: String? = nil, category: String? = nil) async throws -> Product {

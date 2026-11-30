@@ -514,7 +514,24 @@ class MockAPIService {
     }
 
     func getProducts() async throws -> [Product] {
-        return try await getProducts(page: 1, limit: 500).data
+        // Paginate semua produk (tanpa limit 500) untuk sinkron dengan APIService.getProducts().
+        var all: [Product] = []
+        var page = 1
+        while page <= 20 {
+            let res = try await getProducts(page: page, limit: 500)
+            all.append(contentsOf: res.data)
+            if res.nextPage == nil || res.data.isEmpty { break }
+            page += 1
+        }
+        return all
+    }
+
+    func getProductById(id: UUID) async throws -> Product {
+        await delay()
+        if let product = _products.first(where: { $0.id == id }) {
+            return product
+        }
+        throw APIError.notFound
     }
 
     // v3.81: Statistik ringkasan dari mock data (mirip aggregasi backend).

@@ -6,7 +6,9 @@ struct TambahPenjualanSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
-    @AppStorage("eventPriceAdjustmentAmount") private var eventAdjustmentAmount: Double = 0.0
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
     @AppStorage("isAutoPrintEnabled") private var isAutoPrintEnabled: Bool = false
     // v3.64: mode diskon global (default flat / tidak dikali qty)
     @AppStorage("discountMultiplyByQty") private var discountMultiplyByQty: Bool = false
@@ -47,6 +49,39 @@ struct TambahPenjualanSheet: View {
     }
 
     private var selectedSizeIds: Set<UUID> { Set(items.map { $0.sizeId }) }
+
+    /// Resolve kategori produk untuk sizeId. Lookup O(1) dari kamus AppState.
+    /// Kalau cache miss, kick off async fallback GET /products/{id} dan update kamus.
+    /// Return nil kalau belum ada (akan pakai field "all" sebagai default).
+    private func categoryForProductId(_ id: UUID) -> String? {
+        if let cat = appState.productCategoryById[id] {
+            return cat
+        }
+        // Cache miss → ambil dari server (background), update kamus untuk scan berikutnya
+        Task { [weak appState] in
+            do {
+                let product = try await api.getProductById(id: id)
+                await MainActor.run {
+                    appState?.productCategoryById[id] = product.category
+                }
+            } catch {
+                // Fallback gagal → tetap pakai "all"
+            }
+        }
+        return nil
+    }
+
+    /// Hitung adjustment harga berdasarkan kategori produk. Return 0 jika toggle OFF.
+    private func eventAdjustmentForProduct(_ productId: UUID) -> Double {
+        guard isEventActive else { return 0.0 }
+        let category: String? = categoryForProductId(productId) ?? nil
+        let catStr = category ?? ""
+        switch catStr.lowercased() {
+        case "scrunchie": return eventAdjustmentScrunchie
+        case "pouch":     return eventAdjustmentPouch
+        default:          return eventAdjustmentAll
+        }
+    }
 
     private var totalRevenue: Double {
         items.reduce(0.0) { sum, item in
@@ -200,7 +235,7 @@ struct TambahPenjualanSheet: View {
                 alreadySelected: selectedSizeIds
             ) { size in
                 let basePrice = size.sellingPrice ?? 0.0
-                let finalPrice = basePrice + (isEventActive ? eventAdjustmentAmount : 0.0)
+                let finalPrice = basePrice + eventAdjustmentForProduct(size.productId)
                 items.append(SaleItem(
                     sizeId: size.id,
                     productSku: size.productSku,
@@ -485,7 +520,7 @@ struct TambahPenjualanSheet: View {
         } else {
             // New product, add to list
             let basePrice = size.sellingPrice ?? 0.0
-            let finalPrice = basePrice + (isEventActive ? eventAdjustmentAmount : 0.0)
+            let finalPrice = basePrice + eventAdjustmentForProduct(size.productId)
             items.append(SaleItem(
                 sizeId: size.id,
                 productSku: size.productSku,
@@ -517,7 +552,7 @@ struct TambahPenjualanSheet: View {
             items[idx].maxQty = fresh.currentStockQty
             if !items[idx].priceEdited,
                let fp = fresh.sellingPrice, fp > 0 {
-                let finalPrice = fp + (isEventActive ? eventAdjustmentAmount : 0.0)
+                let finalPrice = fp + eventAdjustmentForProduct(fresh.productId)
                 if items[idx].unitPrice != finalPrice {
                     let old = items[idx].unitPrice ?? 0
                     items[idx].unitPrice = finalPrice
@@ -562,7 +597,7 @@ struct TambahPenjualanSheet: View {
                 }
                 if !items[idx].priceEdited,
                    let fp = d.sellingPrice, fp > 0 {
-                    let finalPrice = fp + (isEventActive ? eventAdjustmentAmount : 0.0)
+                    let finalPrice = fp + eventAdjustmentForProduct(d.productId)
                     if items[idx].unitPrice != finalPrice {
                         let old = items[idx].unitPrice ?? 0
                         items[idx].unitPrice = finalPrice
@@ -719,12 +754,15 @@ private struct ProductPickerSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var api: APIService
+    @EnvironmentObject private var appState: AppState
     @State private var searchText = ""
     @State private var productsFromSearch: [ProductSizeDetail] = []
     @State private var isLoading = false
     @State private var searchTask: Task<Void, Never>? = nil
     @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
-    @AppStorage("eventPriceAdjustmentAmount") private var eventAdjustmentAmount: Double = 0.0
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     private var pickable: [ProductSizeDetail] {
         sizes.filter { !alreadySelected.contains($0.id) }
@@ -741,6 +779,18 @@ private struct ProductPickerSheet: View {
         for s in filtered { dict[s.productSku, default: []].append(s) }
         return dict.map { (sku: $0.key, productName: $0.value.first?.productName ?? $0.key, sizes: $0.value) }
             .sorted { $0.productName < $1.productName }
+    }
+
+    /// Penyesuaian harga berdasarkan kategori produk dari kamus AppState.
+    private func eventAdjustmentForSize(_ productId: UUID) -> Double {
+        guard isEventActive else { return 0.0 }
+        let category: String? = appState.productCategoryById[productId] ?? nil
+        let catStr = category ?? ""
+        switch catStr.lowercased() {
+        case "scrunchie": return eventAdjustmentScrunchie
+        case "pouch":     return eventAdjustmentPouch
+        default:          return eventAdjustmentAll
+        }
     }
 
     var body: some View {
@@ -810,7 +860,7 @@ private struct ProductPickerSheet: View {
                                                     .font(.system(size: 15))
                                                     .foregroundStyle(OuraTheme.Colors.textPrimary)
                                                 if let price = size.sellingPrice {
-                                                    let displayedPrice = price + (isEventActive ? eventAdjustmentAmount : 0)
+                                                    let displayedPrice = price + eventAdjustmentForSize(size.productId)
                                                     Text(displayedPrice.rupiahFormatted)
                                                         .font(.system(size: 12))
                                                         .foregroundStyle(OuraTheme.Colors.textSecondary)

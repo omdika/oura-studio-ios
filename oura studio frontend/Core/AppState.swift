@@ -11,6 +11,10 @@ class AppState: ObservableObject {
     @Published var currentUserEmail: String? = nil
     @Published var currentUserRole: String? = nil
 
+    /// Kamus kategori produk: productId → category string. Di-preload sekali saat app load
+    /// agar lookup kategori saat scan penjualan O(1), tanpa tunggu API per scan.
+    @Published var productCategoryById: [UUID: String?] = [:]
+
     // Add TSPLPrinterService instance
     let tsplPrinterService: TSPLPrinterService
 
@@ -89,6 +93,19 @@ class AppState: ObservableObject {
         api.authToken = nil
         updateCurrentUser(from: nil)
         isAuthenticated = false
+        productCategoryById = [:]
+    }
+
+    /// Preload semua kategori produk sekali saat app load (setelah login).
+    /// Membangun `productCategoryById` untuk lookup O(1) saat scan / product picker.
+    func preloadProductCategory() async {
+        do {
+            let products = try await api.getProducts()
+            self.productCategoryById = Dictionary(uniqueKeysWithValues: products.map { ($0.id, $0.category) })
+        } catch {
+            // Biarkan kamus kosong; fallback ke "all" akan dipakai di TambahPenjualanSheet
+            self.productCategoryById = [:]
+        }
     }
 
     private func updateCurrentUser(from token: String?) {
