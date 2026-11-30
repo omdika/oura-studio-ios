@@ -674,9 +674,8 @@ class TSPLPrinterService: NSObject, ObservableObject {
         connectionStatus = "Print command sent"
     }
 
-    /// Cetak label harga free-form (nama + harga) dengan format ukuran label thermal (QR-code size).
-    /// Layout cetak: QR Code di kiri, Nama di atas (baris 1), Harga di bawah nama (baris 2) di kanan QR.
-    /// Data QR berisi "nama|harga" agar bisa dibaca ulang bila diperlukan.
+    /// Cetak label harga free-form (nama + harga) dengan format ukuran label thermal.
+    /// Layout cetak: Nama di atas (baris 1), Harga di bawah nama (baris 2), rata kiri. Tanpa QR Code.
     func printPriceLabel(nama: String, harga: Double, width: Double, height: Double, gap: Double, quantity: Int) {
         guard let peripheral = connectedPeripheral, let characteristic = writableCharacteristic else {
             print("Printer not connected or writable characteristic not found.")
@@ -696,25 +695,12 @@ class TSPLPrinterService: NSObject, ObservableObject {
         tsplCommands += "REFERENCE 0,0\r\n"
         tsplCommands += "SET TEAR ON\r\n"
 
-        // QR Code — kiri, ukuran menyesuaikan tinggi label (pola yang sama dengan printLabel).
+        // Caption rata kiri: Nama di atas, Harga di bawah. Tanpa QR Code.
         let dotsPerMM = 8 // 203 dpi
         let labelHeightDots = Int(height * Double(dotsPerMM))
         let labelWidthDots = Int(width * Double(dotsPerMM))
-        let qrModules = 29
-        var cellWidth = 4
-        while cellWidth > 2 && qrModules * cellWidth > labelHeightDots - 4 {
-            cellWidth -= 1
-        }
-        let qrDots = qrModules * cellWidth
 
-        let qrX = 2
-        let qrY = max(2, (labelHeightDots - qrDots) / 2)
-        // QR data custom (bukan oura:/oura2:) agar tidak bentrok dengan resolusi produk saat di-scan.
-        let qrData = "\(TSPLPrinterService.sanitizeForTSPL(nama))|\(Int(harga))"
-        tsplCommands += "QRCODE \(qrX),\(qrY),L,\(cellWidth),A,0,M,20,\"\(qrData)\"\r\n"
-
-        // Caption di kanan QR: Nama di atas, Harga di bawah.
-        let textX = qrX + qrDots + 4
+        let textX = 2
         let maxTextW = max(40, labelWidthDots - textX - 14)
         let namaClean = TSPLPrinterService.sanitizeForTSPL(nama).isEmpty ? "-" : TSPLPrinterService.sanitizeForTSPL(nama)
         let hargaClean = TSPLPrinterService.formatRupiah(harga)

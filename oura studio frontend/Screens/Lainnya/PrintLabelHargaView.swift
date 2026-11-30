@@ -1,9 +1,8 @@
 import SwiftUI
 import CoreBluetooth
-import CoreImage.CIFilterBuiltins
 
 /// Layar Cetak Label Harga (free-form) di tab Lainnya → segment "Cetak Label".
-/// Label cetak berukuran termal (33×15mm default): QR Code kiri, Nama di atas, Harga di bawah.
+/// Label cetak berukuran termal (33×15mm default): Nama di atas, Harga di bawah (tanpa QR).
 /// Riwayat cetak disimpan lokal (UserDefaults JSON) agar bisa digunakan kembali.
 struct PrintLabelHargaView: View {
     @EnvironmentObject private var tsplPrinterService: TSPLPrinterService
@@ -124,35 +123,19 @@ struct PrintLabelHargaView: View {
 
             // MARK: Section Preview Label
             Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        // Kiri: QR Code
-                        if let img = makeQRImage() {
-                            Image(uiImage: img)
-                                .interpolation(.none)
-                                .resizable()
-                                .frame(width: 52, height: 52)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        } else {
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.gray.opacity(0.1))
-                                .frame(width: 52, height: 52)
-                                .overlay(Image(systemName: "qrcode").foregroundColor(.gray).font(.system(size: 18)))
-                        }
-
-                        // Kanan: Nama di atas, Harga di bawah
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(nama.isEmpty ? "-" : nama)
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(OuraTheme.Colors.textPrimary)
-                                .lineLimit(2)
-                            Text("Rp \(TSPLPrinterService.formatRupiah(harga ?? 0))")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(OuraTheme.Colors.accent)
-                                .lineLimit(1)
-                        }
-                        Spacer()
+                VStack(alignment: .leading, spacing: 8) {
+                    // Nama di atas, Harga di bawah (tanpa QR)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(nama.isEmpty ? "-" : nama)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(OuraTheme.Colors.textPrimary)
+                            .lineLimit(2)
+                        Text("Rp \(TSPLPrinterService.formatRupiah(harga ?? 0))")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(OuraTheme.Colors.accent)
+                            .lineLimit(1)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
                     .background(OuraTheme.Colors.surfaceSheet)
                     .cornerRadius(8)
@@ -161,7 +144,7 @@ struct PrintLabelHargaView: View {
                             .stroke(OuraTheme.Colors.border, lineWidth: 1)
                     )
 
-                    Text("Pratinjau cetak label termal (QR-code size). Nama tampil di atas, harga di bawah.")
+                    Text("Pratinjau cetak label termal (33×15mm). Nama tampil di atas, harga di bawah.")
                         .font(.system(size: 11))
                         .foregroundStyle(OuraTheme.Colors.textTertiary)
                 }
@@ -301,19 +284,4 @@ struct PrintLabelHargaView: View {
         return f.string(from: date)
     }
 
-    private func makeQRImage() -> UIImage? {
-        let namaClean = TSPLPrinterService.sanitizeForTSPL(nama)
-        guard !namaClean.isEmpty else { return nil }
-        let hargaInt = Int(harga ?? 0)
-        let qrData = "\(namaClean)|\(hargaInt)"
-
-        let context = CIContext()
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(qrData.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        guard let cgImg = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-        return UIImage(cgImage: cgImg)
-    }
 }
