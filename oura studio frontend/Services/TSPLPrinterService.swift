@@ -706,20 +706,21 @@ class TSPLPrinterService: NSObject, ObservableObject {
         let hargaClean = TSPLPrinterService.formatRupiah(harga)
 
         // Auto-shrink nama agar tidak terpotong kanan (font "3"→"2"→"1").
+        // Step vertikal diperbesar agar jarak nama dan harga di label cetak tidak terlalu dekat.
         let namaMax3 = max(4, maxTextW / 18)
         let namaMax2 = max(4, maxTextW / 15)
         let namaMax1 = max(4, maxTextW / 10)
         var y = 2
         if namaClean.count <= namaMax3 {
             tsplCommands += "TEXT \(textX),\(y),\"3\",0,1,1,\"\(namaClean)\"\r\n"
-            y += 30
+            y += 40
         } else if namaClean.count <= namaMax2 {
             tsplCommands += "TEXT \(textX),\(y),\"2\",0,1,1,\"\(namaClean)\"\r\n"
-            y += 26
+            y += 35
         } else {
             let t = namaClean.count > namaMax1 ? String(namaClean.prefix(max(0, namaMax1 - 3))) + "..." : namaClean
             tsplCommands += "TEXT \(textX),\(y),\"1\",0,1,1,\"\(t)\"\r\n"
-            y += 20
+            y += 30
         }
 
         // Harga di bawah nama (bold, font "2").
