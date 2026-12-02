@@ -71,16 +71,18 @@ struct TambahPenjualanSheet: View {
         return nil
     }
 
-    /// Hitung adjustment harga berdasarkan kategori produk. Return 0 jika toggle OFF.
-    private func eventAdjustmentForProduct(_ productId: UUID) -> Double {
-        guard isEventActive else { return 0.0 }
-        let category: String? = categoryForProductId(productId) ?? nil
-        let catStr = category ?? ""
-        switch catStr.lowercased() {
-        case "scrunchie": return eventAdjustmentScrunchie
-        case "pouch":     return eventAdjustmentPouch
-        default:          return eventAdjustmentAll
-        }
+    /// Hitung adjustment harga berdasarkan kategori + ukuran produk.
+    /// - Pouch: nominal Pouch saja (tidak ada intercept per ukuran).
+    /// - Scrunchie / All: intercept per ukuran (kalau ada) → turun ke nominal kategori.
+    /// Return 0 jika toggle OFF.
+    private func eventAdjustment(for productId: UUID, sizeLabel: String) -> Double {
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: categoryForProductId(productId),
+            sizeLabel: sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
     }
 
     private var totalRevenue: Double {
@@ -235,7 +237,7 @@ struct TambahPenjualanSheet: View {
                 alreadySelected: selectedSizeIds
             ) { size in
                 let basePrice = size.sellingPrice ?? 0.0
-                let finalPrice = basePrice + eventAdjustmentForProduct(size.productId)
+                let finalPrice = basePrice + eventAdjustment(for: size.productId, sizeLabel: size.sizeLabel)
                 items.append(SaleItem(
                     sizeId: size.id,
                     productSku: size.productSku,
@@ -520,7 +522,7 @@ struct TambahPenjualanSheet: View {
         } else {
             // New product, add to list
             let basePrice = size.sellingPrice ?? 0.0
-            let finalPrice = basePrice + eventAdjustmentForProduct(size.productId)
+            let finalPrice = basePrice + eventAdjustment(for: size.productId, sizeLabel: size.sizeLabel)
             items.append(SaleItem(
                 sizeId: size.id,
                 productSku: size.productSku,
@@ -552,7 +554,7 @@ struct TambahPenjualanSheet: View {
             items[idx].maxQty = fresh.currentStockQty
             if !items[idx].priceEdited,
                let fp = fresh.sellingPrice, fp > 0 {
-                let finalPrice = fp + eventAdjustmentForProduct(fresh.productId)
+                let finalPrice = fp + eventAdjustment(for: fresh.productId, sizeLabel: fresh.sizeLabel)
                 if items[idx].unitPrice != finalPrice {
                     let old = items[idx].unitPrice ?? 0
                     items[idx].unitPrice = finalPrice
@@ -597,7 +599,7 @@ struct TambahPenjualanSheet: View {
                 }
                 if !items[idx].priceEdited,
                    let fp = d.sellingPrice, fp > 0 {
-                    let finalPrice = fp + eventAdjustmentForProduct(d.productId)
+                    let finalPrice = fp + eventAdjustment(for: d.productId, sizeLabel: d.sizeLabel)
                     if items[idx].unitPrice != finalPrice {
                         let old = items[idx].unitPrice ?? 0
                         items[idx].unitPrice = finalPrice
@@ -781,16 +783,16 @@ private struct ProductPickerSheet: View {
             .sorted { $0.productName < $1.productName }
     }
 
-    /// Penyesuaian harga berdasarkan kategori produk dari kamus AppState.
-    private func eventAdjustmentForSize(_ productId: UUID) -> Double {
-        guard isEventActive else { return 0.0 }
-        let category: String? = appState.productCategoryById[productId] ?? nil
-        let catStr = category ?? ""
-        switch catStr.lowercased() {
-        case "scrunchie": return eventAdjustmentScrunchie
-        case "pouch":     return eventAdjustmentPouch
-        default:          return eventAdjustmentAll
-        }
+    /// Penyesuaian harga berdasarkan kategori + ukuran produk dari kamus AppState.
+    /// Pouch: nominal Pouch saja (tidak ada intercept per ukuran).
+    private func eventAdjustment(for productId: UUID, sizeLabel: String) -> Double {
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: appState.productCategoryById[productId] ?? nil,
+            sizeLabel: sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
     }
 
     var body: some View {
@@ -860,7 +862,7 @@ private struct ProductPickerSheet: View {
                                                     .font(.system(size: 15))
                                                     .foregroundStyle(OuraTheme.Colors.textPrimary)
                                                 if let price = size.sellingPrice {
-                                                    let displayedPrice = price + eventAdjustmentForSize(size.productId)
+                                                    let displayedPrice = price + eventAdjustment(for: size.productId, sizeLabel: size.sizeLabel)
                                                     Text(displayedPrice.rupiahFormatted)
                                                         .font(.system(size: 12))
                                                         .foregroundStyle(OuraTheme.Colors.textSecondary)

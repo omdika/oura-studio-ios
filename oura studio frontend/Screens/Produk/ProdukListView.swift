@@ -1030,16 +1030,14 @@ private struct ProductGroupRow: View {
         var lowestPrice: Double? {
             let basePrice = displayVariants.compactMap { $0.sellingPrice }.min()
             guard let basePrice = basePrice else { return nil }
-            let isEventActive = UserDefaults.standard.bool(forKey: "eventPriceAdjustmentActive")
-            guard isEventActive else { return basePrice }
-            let scrunchieAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentScrunchie")
-            let pouchAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentPouch")
-            let allAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentAll")
-            switch (productCategory ?? "").lowercased() {
-            case "scrunchie": return basePrice + scrunchieAmt
-            case "pouch":     return basePrice + pouchAmt
-            default:          return basePrice + allAmt
-            }
+            let adj = EventPriceAdjustmentHelper.adjustment(
+                forCategory: productCategory,
+                sizeLabel: sizeLabel,
+                isActive: UserDefaults.standard.bool(forKey: "eventPriceAdjustmentActive"),
+                scrunchie: UserDefaults.standard.double(forKey: "eventPriceAdjustmentScrunchie"),
+                pouch: UserDefaults.standard.double(forKey: "eventPriceAdjustmentPouch"),
+                all: UserDefaults.standard.double(forKey: "eventPriceAdjustmentAll"))
+            return basePrice + adj
         }
         // Flags a size that's completely unconfigured — no stock and no price set on any variant —
         // e.g. right after "Simpan Tanpa Resep" before the user has filled anything in.
@@ -1177,6 +1175,25 @@ private struct ProductGroupRow: View {
                                         Text(price.rupiahFormatted)
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundStyle(OuraTheme.Colors.textPrimary)
+
+                                        let isEventActive = UserDefaults.standard.bool(forKey: "eventPriceAdjustmentActive")
+                                        if isEventActive {
+                                            let scrunchieAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentScrunchie")
+                                            let pouchAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentPouch")
+                                            let allAmt = UserDefaults.standard.double(forKey: "eventPriceAdjustmentAll")
+                                            let adjAmt = EventPriceAdjustmentHelper.adjustment(
+                                                forCategory: group.productCategory,
+                                                sizeLabel: group.sizeLabel,
+                                                isActive: isEventActive,
+                                                scrunchie: scrunchieAmt,
+                                                pouch: pouchAmt,
+                                                all: allAmt)
+                                            if adjAmt > 0 {
+                                                Text("Event +\(adjAmt.rupiahFormatted)")
+                                                    .font(.system(size: 9))
+                                                    .foregroundStyle(OuraTheme.Colors.accent)
+                                            }
+                                        }
                                     } else {
                                         Text("Belum ada harga")
                                             .font(.system(size: 11, weight: .medium))

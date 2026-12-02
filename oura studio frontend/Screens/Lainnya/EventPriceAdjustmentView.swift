@@ -8,6 +8,16 @@ struct EventPriceAdjustmentView: View {
     @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
     @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
+    /// Ukuran yang bisa diatur intercept-nya (hanya berlaku kategori Scrunchie & All).
+    private let sizeLabels = ["XS", "S", "M", "L", "XL", "XXL"]
+
+    private func sizeBinding(for label: String) -> Binding<Double?> {
+        Binding<Double?>(
+            get: { EventPriceAdjustmentHelper.sizeIntercept(forSizeLabel: label) },
+            set: { EventPriceAdjustmentHelper.setSizeIntercept($0, forSizeLabel: label) }
+        )
+    }
+
     private var scrunchieBinding: Binding<Double?> {
         Binding(
             get: { eventAdjustmentScrunchie == 0 ? nil : eventAdjustmentScrunchie },
@@ -50,6 +60,21 @@ struct EventPriceAdjustmentView: View {
                 CurrencyInputField(label: "Jumlah Penyesuaian Harga - All / Lainnya (Rp)", value: allBinding)
                     .disabled(!isEventActive)
                     .opacity(isEventActive ? 1.0 : 0.6)
+
+                Section(header: Text("Penyesuaian per Ukuran (Scrunchie & All)")) {
+                    Text("Opsional. Kosongkan = pakai nominal kategori di atas. Tidak berlaku untuk Pouch.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(OuraTheme.Colors.textSecondary)
+
+                    ForEach(sizeLabels, id: \.self) { label in
+                        CurrencyInputField(
+                            label: "Harga Event - \(label) (Rp)",
+                            value: sizeBinding(for: label)
+                        )
+                        .disabled(!isEventActive)
+                        .opacity(isEventActive ? 1.0 : 0.6)
+                    }
+                }
             }
 
             Section {
@@ -61,7 +86,7 @@ struct EventPriceAdjustmentView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(OuraTheme.Colors.textPrimary)
                     }
-                    Text("Penyesuaian harga ini bersifat sementara dan dipisah per kategori produk. Produk kategori Scrunchie menggunakan nominal Scrunchie, produk kategori Pouch menggunakan nominal Pouch, dan produk tanpa kategori (atau kategori lain) menggunakan nominal All. Harga di daftar produk, detail produk, scan QR, dan pencatatan penjualan akan ditambahkan dengan nominal yang sesuai selama toggle aktif.")
+                    Text("Penyesuaian harga ini bersifat sementara dan dipisah per kategori produk. Produk kategori Scrunchie menggunakan nominal Scrunchie, produk kategori Pouch menggunakan nominal Pouch, dan produk tanpa kategori (atau kategori lain) menggunakan nominal All. Untuk kategori Scrunchie dan All, boleh diatur penyesuaian per ukuran (XS…XXL); bila ukuran tersebut belum diisi, harga akan mengikuti nominal kategori Scrunchie atau All. Produk kategori Pouch TIDAK menggunakan penyesuaian per ukuran. Harga di daftar produk, detail produk, scan QR, dan pencatatan penjualan akan ditambahkan dengan nominal yang sesuai selama toggle aktif.")
                         .font(.system(size: 12))
                         .foregroundStyle(OuraTheme.Colors.textSecondary)
                         .lineSpacing(4)

@@ -720,7 +720,7 @@ struct ProdukDetailView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(sizeGroups.enumerated()), id: \.element.id) { idx, group in
                         NavigationLink(destination: ProdukSizeGroupView(product: product, sizeLabel: group.sizeLabel, onProductChanged: onProductChanged)) {
-                            SizeGroupRow(group: group)
+                            SizeGroupRow(group: group, productCategory: currentProduct?.category ?? product.category)
                         }
                         .buttonStyle(.plain)
                         if idx < sizeGroups.count - 1 {
@@ -790,17 +790,24 @@ private struct SizeGroupRow: View {
     @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     let group: ProdukSizeGroup
+    var productCategory: String? = nil
 
-    /// Penyesuaian harga berdasarkan kategori produk dalam grup ini.
+    /// Penyesuaian harga berdasarkan kategori + ukuran dalam grup ini.
+    /// Pouch: nominal Pouch saja (tidak ada intercept per ukuran).
     private var eventAdjustmentForGroup: Double {
-        guard isEventActive else { return 0.0 }
-        let category: String? = if let id = group.variants.first?.productId { appState.productCategoryById[id] ?? nil } else { nil }
-        let catStr = category ?? ""
-        switch catStr.lowercased() {
-        case "scrunchie": return eventAdjustmentScrunchie
-        case "pouch":     return eventAdjustmentPouch
-        default:          return eventAdjustmentAll
-        }
+        let category: String? = productCategory ?? {
+            if let id = group.variants.first?.productId {
+                return appState.productCategoryById[id] ?? nil
+            }
+            return nil
+        }()
+        return EventPriceAdjustmentHelper.adjustment(
+            forCategory: category,
+            sizeLabel: group.sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
     }
 
     var body: some View {
@@ -850,6 +857,11 @@ private struct SizeGroupRow: View {
                     Text((basePrice + eventAdjustmentForGroup).rupiahFormatted)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(OuraTheme.Colors.textPrimary)
+                    if isEventActive, eventAdjustmentForGroup > 0 {
+                        Text("Event +\(eventAdjustmentForGroup.rupiahFormatted)")
+                            .font(.system(size: 9))
+                            .foregroundStyle(OuraTheme.Colors.accent)
+                    }
                 } else {
                     Text("Belum ada harga")
                         .font(.system(size: 11, weight: .medium))
@@ -880,17 +892,19 @@ struct ProdukVariantRow: View {
     @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     let size: ProductSizeDetail
+    var productCategory: String? = nil
 
-    /// Ambil kategori produk dari kamus AppState; fallback "all" jika belum ada.
+    /// Ambil kategori produk dari pass-through atau kamus AppState; fallback "all" jika belum ada.
+    /// Pouch: nominal Pouch saja (tidak ada intercept per ukuran).
     private var eventAdjustmentForSize: Double {
-        guard isEventActive else { return 0.0 }
-        let category: String? = appState.productCategoryById[size.productId] ?? nil
-        let catStr = category ?? ""
-        switch catStr.lowercased() {
-        case "scrunchie": return eventAdjustmentScrunchie
-        case "pouch":     return eventAdjustmentPouch
-        default:          return eventAdjustmentAll
-        }
+        let category = productCategory ?? appState.productCategoryById[size.productId] ?? nil
+        return EventPriceAdjustmentHelper.adjustment(
+            forCategory: category,
+            sizeLabel: size.sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
     }
 
     var body: some View {
@@ -942,6 +956,11 @@ struct ProdukVariantRow: View {
                     Text(displayedPrice.rupiahFormatted)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(OuraTheme.Colors.textPrimary)
+                    if isEventActive, eventAdjustmentForSize > 0 {
+                        Text("Event +\(eventAdjustmentForSize.rupiahFormatted)")
+                            .font(.system(size: 9))
+                            .foregroundStyle(OuraTheme.Colors.accent)
+                    }
                 }
                 Text("\(size.currentStockQty) pcs")
                     .font(.system(size: 11))
@@ -1077,7 +1096,7 @@ struct ProdukSizeGroupView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(displayedVariants.enumerated()), id: \.element.id) { idx, variant in
                         NavigationLink(destination: ProdukSizeDetailView(productSize: variant, productCategory: product.category, onProductChanged: onProductChanged)) {
-                            ProdukVariantRow(size: variant)
+                            ProdukVariantRow(size: variant, productCategory: product.category)
                         }
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -1529,14 +1548,16 @@ struct ProdukSizeDetailView: View {
     /// by SKU in `.task` so the scrunchie default price also applies from QR/Beranda/Reports.
     @State private var resolvedCategory: String?
 
-    /// Penyesuaian harga berdasarkan resolvedCategory (scrunchie / pouch / all).
+    /// Penyesuaian harga berdasarkan resolvedCategory + ukuran (scrunchie / pouch / all).
+    /// Pouch: nominal Pouch saja (tidak ada intercept per ukuran).
     private var eventAdjustmentForSize: Double {
-        guard isEventActive else { return 0.0 }
-        switch resolvedCategory?.lowercased() {
-        case "scrunchie": return eventAdjustmentScrunchie
-        case "pouch":     return eventAdjustmentPouch
-        default:          return eventAdjustmentAll
-        }
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: resolvedCategory,
+            sizeLabel: size.sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
     }
     @State private var isEditing = false
     @State private var editSellingPrice: Double?
