@@ -975,7 +975,21 @@ struct ProdukDetailView: View {
 
     private func archiveProduct() async {
         do {
-            try await api.archiveProduct(sku: product.sku, currentName: (currentProduct ?? product).name)
+            let activeProduct = currentProduct ?? product
+            if activeProduct.isBundle {
+                if let bundle = try? await api.getProductBundle(sku: product.sku),
+                   let sizes = try? await api.getProductSizes(sku: product.sku),
+                   let pkgSize = sizes.first(where: { $0.sizeLabel == "Paket" }),
+                   pkgSize.currentStockQty > 0 {
+                    let currentPkgQty = pkgSize.currentStockQty
+                    _ = try? await api.adjustStock(sku: product.sku, sizeId: pkgSize.id, qty: -currentPkgQty, reason: "Pengembalian stok arsip bundling")
+                    for item in bundle.items {
+                        let returnQty = currentPkgQty * item.qtyPerPack
+                        _ = try? await api.adjustStock(sku: item.productName, sizeId: item.productSizeId, qty: returnQty, reason: "Pengembalian stok dari arsip bundling: \(activeProduct.name)")
+                    }
+                }
+            }
+            try await api.archiveProduct(sku: product.sku, currentName: activeProduct.name)
             onProductChanged?()
             dismiss()
         } catch let e as APIError { errorMsg = e.errorDescription }
