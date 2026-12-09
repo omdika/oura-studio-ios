@@ -2678,6 +2678,9 @@ struct TambahStokSheet: View {
 
     private var canSave: Bool {
         guard (qty ?? 0) > 0 else { return false }
+        if size.isBundle && (qty ?? 0) > Double(maxBundleStock) {
+            return false
+        }
         if deductBahan && relatedSpec == nil {
             return relatedMaterial != nil && (manualCutWidth ?? 0) > 0 && (manualCutLength ?? 0) > 0
         }

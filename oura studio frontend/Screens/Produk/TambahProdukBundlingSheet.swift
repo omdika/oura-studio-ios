@@ -66,6 +66,7 @@ struct TambahProdukBundlingSheet: View {
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var initialBundleQty: Double? = 1
+    @State private var existingBundleQty: Int = 0
 
     private var canSave: Bool {
         !paketName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -80,7 +81,8 @@ struct TambahProdukBundlingSheet: View {
     private var stokPaketTersedia: Int {
         guard !selectedMembers.isEmpty else { return 0 }
         return selectedMembers.values.reduce(Int.max) { current, item in
-            let availablePerPack = item.currentStockQty / max(item.qtyPerPack, 1)
+            let totalAvailableForMember = item.currentStockQty + (existingBundleQty * item.qtyPerPack)
+            let availablePerPack = totalAvailableForMember / max(item.qtyPerPack, 1)
             return min(current, availablePerPack)
         }
     }
@@ -276,6 +278,16 @@ struct TambahProdukBundlingSheet: View {
             biayaPengemasan = product.packagingCost
             hargaJualPaket = nil // diisi user
             loadSizes()
+            Task {
+                if let sizes = try? await api.getProductSizes(sku: product.sku),
+                   let pkgSize = sizes.first(where: { $0.sizeLabel == "Paket" }) {
+                    await MainActor.run {
+                        existingBundleQty = pkgSize.currentStockQty
+                        initialBundleQty = Double(pkgSize.currentStockQty)
+                        hargaJualPaket = pkgSize.sellingPrice
+                    }
+                }
+            }
         }
         .alert("Error", isPresented: .constant(saveError != nil)) {
             Button("OK") { saveError = nil }
@@ -372,16 +384,27 @@ struct TambahProdukBundlingSheet: View {
                 )
             }
 
-            // 4. Inisialisasi stok awal paket bundling & kurangi stok komponen
-            if let qty = initialBundleQty, qty > 0 {
+            // 4. Penyesuaian stok delta paket bundling & komponen
+            let newQty = Int(initialBundleQty ?? 0)
+            let delta = newQty - existingBundleQty
+            if delta != 0 {
                 let freshSizes = (try? await api.getProductSizes(sku: product.sku)) ?? []
-                if let bundleSize = freshSizes.first(where: { $0.sizeLabel == "Paket" }) {
-                    _ = try? await api.adjustStock(sku: product.sku, sizeId: bundleSize.id, qty: Int(qty), reason: "Produksi awal bundling")
+                let bundleSize: ProductSizeDetail?
+                if let found = freshSizes.first(where: { $0.sizeLabel == "Paket" }) {
+                    bundleSize = found
+                } else {
+                    bundleSize = try? await api.createProductSize(sku: product.sku, sizeLabel: "Paket")
+                }
+
+                if let bSize = bundleSize {
+                    _ = try? await api.adjustStock(sku: product.sku, sizeId: bSize.id, qty: delta, reason: "Perubahan jumlah paket bundling")
 
                     for item in selectedMembers.values {
                         if let memberSize = allSizes.first(where: { $0.id == item.productSizeId }) {
-                            let deductQty = Int(qty) * item.qtyPerPack
-                            _ = try? await api.adjustStock(sku: memberSize.productSku, sizeId: item.productSizeId, qty: -deductQty, reason: "Dialokasikan ke bundling: \(paketName)")
+                            let deductDelta = delta * item.qtyPerPack
+                            if deductDelta != 0 {
+                                _ = try? await api.adjustStock(sku: memberSize.productSku, sizeId: item.productSizeId, qty: -deductDelta, reason: "Penyesuaian komponen bundling: \(paketName)")
+                            }
                         }
                     }
                 }
