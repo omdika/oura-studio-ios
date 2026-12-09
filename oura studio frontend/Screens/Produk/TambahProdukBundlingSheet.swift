@@ -263,7 +263,11 @@ private struct BundleMemberSelectRow: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         NumericInputField(
-                            value: $qtyPerPack,
+                            label: "qty/paket",
+                            value: Binding<Double?>(
+                                get: { qtyPerPack },
+                                set: { qtyPerPack = $0 ?? 1 }
+                            ),
                             placeholder: "1",
                             unit: "pcs"
                         )
