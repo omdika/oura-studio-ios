@@ -654,7 +654,7 @@ struct ProductBundleItem: Codable, Identifiable, Hashable {
     let productSizeId: UUID
     let sizeLabel: String
     let fabricVariantName: String?
-    let qtyPerPack: Int
+    var qtyPerPack: Int
     let currentStockQty: Int
 
     enum CodingKeys: String, CodingKey {

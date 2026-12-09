@@ -23,20 +23,16 @@ struct ProdukBundleMemberRow: View {
 
             Spacer(minLength: 16)
 
-            HStack(spacing: 6) {
-                Text("qty/paket")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                NumericInputField(
-                    value: Binding(
-                        get: { Double(item.qtyPerPack) },
-                        set: { item.qtyPerPack = Int($0 ?? 1) }
-                    ),
-                    placeholder: "1",
-                    unit: "pcs"
-                )
-                .frame(width: 90)
-            }
+            NumericInputField(
+                label: "qty/paket",
+                value: Binding(
+                    get: { Double(item.qtyPerPack) },
+                    set: { item.qtyPerPack = Int($0 ?? 1) }
+                ),
+                placeholder: "1",
+                unit: "pcs"
+            )
+            .frame(width: 120)
 
             Button(action: onDelete) {
                 Image(systemName: "trash")
