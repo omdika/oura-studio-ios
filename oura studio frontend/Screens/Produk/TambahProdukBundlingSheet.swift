@@ -81,8 +81,7 @@ struct TambahProdukBundlingSheet: View {
     private var stokPaketTersedia: Int {
         guard !selectedMembers.isEmpty else { return 0 }
         return selectedMembers.values.reduce(Int.max) { current, item in
-            let totalAvailableForMember = item.currentStockQty + (existingBundleQty * item.qtyPerPack)
-            let availablePerPack = totalAvailableForMember / max(item.qtyPerPack, 1)
+            let availablePerPack = item.currentStockQty / max(item.qtyPerPack, 1)
             return min(current, availablePerPack)
         }
     }

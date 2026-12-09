@@ -1777,11 +1777,11 @@ struct ProdukSizeDetailView: View {
             all: eventAdjustmentAll)
     }
 
-    private var maxBundleStockToAdd: Int {
+    private var maxBundleStock: Int {
         guard size.isBundle, !bundleItems.isEmpty else { return Int.max }
         return bundleItems.reduce(Int.max) { current, item in
-            let availableToAdd = item.currentStockQty / max(item.qtyPerPack, 1)
-            return min(current, availableToAdd)
+            let availablePerPack = item.currentStockQty / max(item.qtyPerPack, 1)
+            return min(current, availablePerPack)
         }
     }
     @State private var isEditing = false
@@ -2286,10 +2286,10 @@ struct ProdukSizeDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     NumericInputField(label: "Stok (pcs)", value: $editStockQty, unit: "pcs")
                     if size.isBundle {
-                        Text("Batas maksimal penambahan stok paket berdasarkan komponen: \(maxBundleStockToAdd) paket tambahan (maks. total \(size.currentStockQty + maxBundleStockToAdd)).")
+                        Text("Batas maksimal stok paket berdasarkan komponen: \(maxBundleStock) paket.")
                             .font(.system(size: 11))
                             .foregroundStyle(
-                                (editStockQty ?? Double(size.currentStockQty)) > Double(size.currentStockQty + maxBundleStockToAdd)
+                                (editStockQty ?? Double(size.currentStockQty)) > Double(maxBundleStock)
                                 ? OuraTheme.Colors.dangerText : OuraTheme.Colors.textTertiary
                             )
                     } else {
@@ -2619,10 +2619,10 @@ struct ProdukSizeDetailView: View {
             return d != 0 ? d : nil
         }()
 
-        if size.isBundle, let d = diff, d > 0 {
-            if d > maxBundleStockToAdd {
+        if size.isBundle, let newStock = editStockQty {
+            if newStock > Double(maxBundleStock) {
                 isSaving = false
-                errorMsg = "Jumlah penambahan melebihi stok komponen tersedia (\(maxBundleStockToAdd) paket tambahan)."
+                errorMsg = "Jumlah stok melebihi batas maksimal komponen (\(maxBundleStock) paket)."
                 return
             }
         }
