@@ -61,6 +61,7 @@ private struct ToastMessage: Identifiable {
 struct QRScannerSheet: View {
     @EnvironmentObject private var api: APIService
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var tsplPrinterService: TSPLPrinterService
     @Environment(\.dismiss) private var dismiss
 
     let mode: QRScanMode
@@ -69,6 +70,7 @@ struct QRScannerSheet: View {
     @State private var scanState: ScanState = .scanning
     @State private var showSellSheet = false
     @State private var showStockSheet = false
+    @State private var isShowingPrintPreview = false
     @State private var resolvedSize: ProductSizeDetail? = nil
 
     // Cart mode (sellOnly)
@@ -483,6 +485,34 @@ struct QRScannerSheet: View {
                     }
                 }
                 .accessibilityLabel("Lihat Detail Varian")
+
+                // Button to Print QR Code Label
+                Button {
+                    isShowingPrintPreview = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "printer")
+                            .font(.system(size: 12))
+                        Text("Cetak QR Code Label")
+                            .font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(OuraTheme.Colors.accent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(OuraTheme.Colors.accentLight)
+                    .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
+                    .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium)
+                        .stroke(OuraTheme.Colors.accent.opacity(0.18), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cetak QR Code Label")
+                .sheet(isPresented: $isShowingPrintPreview) {
+                    PrintPreviewSheet(productName: size.productName, sizes: [size])
+                        .environmentObject(tsplPrinterService)
+                }
 
                 if size.isArchived {
                     Text("Varian ini sudah dinonaktifkan.")

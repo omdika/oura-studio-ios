@@ -34,6 +34,11 @@ struct TambahPenjualanSheet: View {
     @State private var scanToast: ToastMessage? = nil
     @State private var didAutoStartScan = false
 
+    // v3.96: preview bundling
+    @State private var bundlePreviewSize: ProductSizeDetail? = nil
+    @State private var bundlePreviewMembers: [ProductSizeDetail] = []
+    @State private var showBundlePreviewSheet = false
+
     private struct SaleItem: Identifiable {
         let id = UUID()
         var sizeId: UUID
@@ -236,18 +241,26 @@ struct TambahPenjualanSheet: View {
                 sizes: availableSizes,
                 alreadySelected: selectedSizeIds
             ) { size in
-                let basePrice = size.sellingPrice ?? 0.0
-                let finalPrice = basePrice + eventAdjustment(for: size.productId, sizeLabel: size.sizeLabel)
-                items.append(SaleItem(
-                    sizeId: size.id,
-                    productSku: size.productSku,
-                    displayName: "\(size.productName) · \(size.displayLabel)",
-                    maxQty: size.currentStockQty,
-                    qty: 1,
-                    unitPrice: size.sellingPrice != nil ? finalPrice : nil,
-                    discount: nil
-                ))
+                // v3.96: jika yang dipilih adalah variasi paket bundling,
+                // tampilkan preview ekspansi anggota sebelum masuk keranjang.
+                if size.isBundle {
+                    Task { await showBundlePreview(size: size) }
+                } else {
+                    addSizeToCart(size: size)
+                }
             }
+        }
+        .sheet(isPresented: $showBundlePreviewSheet) {
+            BundlePreviewSheet(
+                bundleSize: bundlePreviewSize,
+                members: bundlePreviewMembers,
+                onConfirm: addBundleMembersToCart,
+                onCancel: {
+                    bundlePreviewSize = nil
+                    bundlePreviewMembers = []
+                    showBundlePreviewSheet = false
+                }
+            )
         }
         .sheet(item: $stockAdjustTarget) { target in
             QuickAdjustStokSheet(
@@ -486,8 +499,71 @@ struct TambahPenjualanSheet: View {
         availableSizes = all.filter { !$0.isArchived && $0.currentStockQty > 0 }
     }
 
+    // v3.96: preview anggota bundling sebelum masuk keranjang.
+
+    private func showBundlePreview(size: ProductSizeDetail) async {
+        // Ambil detail bundling dari backend untuk daftar anggota.
+        do {
+            let bundle = try await api.getProductBundle(sku: size.productSku)
+            let memberSizes = bundle?.items.compactMap { item in
+                allSizes.first { $0.id == item.productSizeId }
+            } ?? []
+            await MainActor.run {
+                self.bundlePreviewSize = size
+                self.bundlePreviewMembers = memberSizes
+                self.showBundlePreviewSheet = true
+            }
+        } catch {
+            await MainActor.run {
+                self.errorMsg = "Gagal memuat detail bundling: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func addSizeToCart(size: ProductSizeDetail) {
+        let basePrice = size.sellingPrice ?? 0.0
+        let finalPrice = basePrice + eventAdjustment(for: size.productId, sizeLabel: size.sizeLabel)
+        items.append(SaleItem(
+            sizeId: size.id,
+            productSku: size.productSku,
+            displayName: "\(size.productName) · \(size.displayLabel)",
+            maxQty: size.currentStockQty,
+            qty: 1,
+            unitPrice: size.sellingPrice != nil ? finalPrice : nil,
+            discount: nil
+        ))
+    }
+
+    private func addBundleMembersToCart() {
+        guard let bundleSize = bundlePreviewSize else { return }
+        let basePrice = bundleSize.sellingPrice ?? 0.0
+        let finalPrice = basePrice + eventAdjustment(for: bundleSize.productId, sizeLabel: bundleSize.sizeLabel)
+
+        for member in bundlePreviewMembers {
+            items.append(SaleItem(
+                sizeId: member.id,
+                productSku: member.productSku,
+                displayName: "\(member.productName) · \(member.displayLabel) (dari paket)",
+                maxQty: member.currentStockQty,
+                qty: 1,
+                unitPrice: member.sellingPrice != nil ? member.sellingPrice! + eventAdjustment(for: member.productId, sizeLabel: member.sizeLabel) : nil,
+                discount: nil
+            ))
+        }
+        bundlePreviewSize = nil
+        bundlePreviewMembers = []
+        showBundlePreviewSheet = false
+    }
+
     // MARK: - Handle Scanned Product
     private func handleScannedProduct(_ size: ProductSizeDetail) {
+        // v3.96: jika yang di-scan adalah variasi paket bundling,
+        // tampilkan preview anggota sebelum masuk keranjang.
+        if size.isBundle {
+            Task { await showBundlePreview(size: size) }
+            return
+        }
+
         // Check stock availability — beep error jika stok kosong
         guard size.currentStockQty > 0 else {
             ScanFeedback.error()

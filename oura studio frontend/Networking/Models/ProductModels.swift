@@ -30,6 +30,9 @@ struct Product: Codable, Identifiable, Hashable {
     // (always decodes to nil), which silently killed every list cover.
     // `var ... = nil` decodes correctly in all 3 cases (present/null/missing).
     var coverImageURL: String? = nil
+    // v3.96: bundling flag + biaya pengemasan per paket.
+    var isBundle: Bool = false
+    var packagingCost: Double = 0
 
     enum CodingKeys: String, CodingKey {
         case id, sku, name
@@ -37,6 +40,8 @@ struct Product: Codable, Identifiable, Hashable {
         case createdAt = "created_at"
         case category
         case coverImageURL = "cover_image_url"
+        case isBundle = "is_bundle"
+        case packagingCost = "packaging_cost"
     }
 }
 
@@ -184,6 +189,9 @@ struct ProductSizeBasic: Codable, Identifiable {
     let manualHppLabor: Double?
     let manualHppOverhead: Double?
     let images: [ProductSizeImage]?
+    // v3.96: dari produk induk — identifikasi bundling + biaya pengemasan.
+    var isBundle: Bool = false
+    var packagingCost: Double = 0
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -204,6 +212,8 @@ struct ProductSizeBasic: Codable, Identifiable {
         case manualHppLabor      = "manual_hpp_labor"
         case manualHppOverhead   = "manual_hpp_overhead"
         case images
+        case isBundle            = "is_bundle"
+        case packagingCost       = "packaging_cost"
     }
 }
 
@@ -276,6 +286,9 @@ struct ProductSizeDetail: Codable, Identifiable {
     var manualHppLabor: Double?
     var manualHppOverhead: Double?
     var images: [ProductSizeImage]?
+    // v3.96: dari produk induk — identifikasi bundling + biaya pengemasan.
+    var isBundle: Bool = false
+    var packagingCost: Double = 0
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -298,6 +311,8 @@ struct ProductSizeDetail: Codable, Identifiable {
         case manualHppLabor    = "manual_hpp_labor"
         case manualHppOverhead = "manual_hpp_overhead"
         case images
+        case isBundle            = "is_bundle"
+        case packagingCost       = "packaging_cost"
     }
 
     var displayLabel: String {
@@ -630,5 +645,69 @@ struct StockAdjustmentLedgerEntry: Codable {
         case changeQty = "change_qty"
         case reason
         case createdAt = "created_at"
+    }
+}
+
+// v3.96: anggota paket bundling (dari GET /products/{sku}/bundle).
+struct ProductBundleItem: Codable, Identifiable, Hashable {
+    let bundleItemId: UUID
+    let productSizeId: UUID
+    let sizeLabel: String
+    let fabricVariantName: String?
+    let qtyPerPack: Int
+    let currentStockQty: Int
+
+    enum CodingKeys: String, CodingKey {
+        case bundleItemId = "bundle_item_id"
+        case productSizeId = "product_size_id"
+        case sizeLabel = "size_label"
+        case fabricVariantName = "fabric_variant_name"
+        case qtyPerPack = "qty_per_pack"
+        case currentStockQty = "current_stock_qty"
+    }
+}
+
+// v3.96: body request tambah anggota bundling.
+struct BundleItemCreateRequest: Codable {
+    let productSizeId: UUID
+    let qtyPerPack: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case productSizeId = "product_size_id"
+        case qtyPerPack = "qty_per_pack"
+    }
+}
+
+// v3.96: body request PATCH produk -> bundling flag + biaya pengemasan.
+struct PatchProductBundleRequest: Codable {
+    let name: String
+    let category: String?
+    let isBundle: Bool?
+    let packagingCost: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case category
+        case isBundle = "is_bundle"
+        case packagingCost = "packaging_cost"
+    }
+}
+
+// v3.96: response GET /products/{sku}/bundle.
+struct BundleOut: Codable {
+    let productId: UUID
+    let sku: String
+    let name: String
+    let packagingCost: Double
+    let isBundle: Bool
+    let items: [ProductBundleItem]
+
+    enum CodingKeys: String, CodingKey {
+        case productId = "product_id"
+        case sku
+        case name
+        case packagingCost = "packaging_cost"
+        case isBundle = "is_bundle"
+        case items
     }
 }

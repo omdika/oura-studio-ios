@@ -1102,6 +1102,14 @@ private struct ProductGroupRow: View {
                                     .background(isPouch ? OuraTheme.Colors.blueBg : OuraTheme.Colors.accentLight)
                                     .clipShape(Capsule())
                             }
+                            if product.isBundle {
+                                Text("PAKET")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(OuraTheme.Colors.purple)
+                                    .clipShape(Capsule())
+                            }
                         }
                     }
                     Spacer()

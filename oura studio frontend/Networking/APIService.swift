@@ -438,6 +438,36 @@ class APIService: ObservableObject {
                                                    body: PatchProductSizeRequest(isArchived: true))
     }
 
+    // MARK: - Produk Bundling (v3.96)
+
+    func patchProductBundle(sku: String, name: String, category: String?, isBundle: Bool?, packagingCost: Double?) async throws -> Product {
+        if useMock { return try await MockAPIService.shared.patchProductBundle(sku: sku, name: name, category: category, isBundle: isBundle, packagingCost: packagingCost) }
+        return try await patch(path: "/products/\(sku)",
+                               body: PatchProductBundleRequest(name: name, category: category, isBundle: isBundle, packagingCost: packagingCost))
+    }
+
+    func getProductBundle(sku: String) async throws -> BundleOut? {
+        if useMock { return try await MockAPIService.shared.getProductBundle(sku: sku) }
+        return try await get(path: "/products/\(sku)/bundle")
+    }
+
+    func addBundleItem(sku: String, productSizeId: UUID, qtyPerPack: Int? = nil) async throws -> ProductBundleItem {
+        if useMock { return try await MockAPIService.shared.addBundleItem(sku: sku, productSizeId: productSizeId, qtyPerPack: qtyPerPack) }
+        let req = BundleItemCreateRequest(productSizeId: productSizeId, qtyPerPack: qtyPerPack)
+        return try await post(path: "/products/\(sku)/bundle/items", body: req)
+    }
+
+    func deleteBundleItem(sku: String, bundleItemId: UUID) async throws {
+        if useMock { return try await MockAPIService.shared.deleteBundleItem(sku: sku, bundleItemId: bundleItemId) }
+        try await delete(path: "/products/\(sku)/bundle/items/\(bundleItemId.uuidString)")
+    }
+
+    func removeBundleFlag(sku: String) async throws -> Bool {
+        if useMock { return try await MockAPIService.shared.removeBundleFlag(sku: sku) }
+        try await delete(path: "/products/\(sku)/bundle")
+        return true
+    }
+
     func adjustStock(sku: String, sizeId: UUID, qty: Int, reason: String, note: String? = nil) async throws -> ProductSizeDetail {
         if useMock { return try await MockAPIService.shared.adjustStock(sku: sku, sizeId: sizeId, qty: qty, reason: reason, note: note) }
         let req = StockAdjustmentRequest(productSizeId: sizeId, changeQty: qty, reason: reason, note: note)
@@ -764,7 +794,9 @@ class APIService: ObservableObject {
             manualHppHardware: basic.manualHppHardware,
             manualHppLabor: basic.manualHppLabor,
             manualHppOverhead: basic.manualHppOverhead,
-            images: basic.images
+            images: basic.images,
+            isBundle: basic.isBundle,
+            packagingCost: basic.packagingCost
         )
     }
 

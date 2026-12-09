@@ -89,6 +89,8 @@ struct PrintPreviewSheet: View {
                 }
 
                 Section(header: Text("Konfigurasi Label (Pengaturan)")) {
+                    Toggle("Sertakan Harga", isOn: $labelIncludePrice)
+                        .tint(OuraTheme.Colors.accent)
                     HStack {
                         Text("Lebar Label").foregroundStyle(.gray)
                         Spacer()

@@ -92,6 +92,7 @@ struct ProdukDetailView: View {
     @State private var showArchiveAlert = false
     @State private var errorMsg: String?
     @State private var isSavingProduct = false
+    @State private var showBundlingSheet = false
 
     // v3.62: product-level gallery (max 9, index 0 = cover).
     @State private var gallery: [ProductImage] = []
@@ -158,6 +159,15 @@ struct ProdukDetailView: View {
                     }
                     printButton // Call the helper function
                     Divider()
+                    Button {
+                        showBundlingSheet = true
+                    } label: {
+                        Label(
+                            product.isBundle ? "Ubah Produk Bundling" : "Ubah jadi Produk Bundling",
+                            systemImage: "square.fill.on.square.fill"
+                        )
+                    }
+                    Divider()
                     Button(role: .destructive) {
                         showArchiveAlert = true
                     } label: {
@@ -181,6 +191,14 @@ struct ProdukDetailView: View {
         }
         .sheet(isPresented: $showAddSize, onDismiss: { Task { await loadSizes() } }) {
             AddSizeSheet(productSku: product.sku, existingSizes: sizes, productName: (currentProduct ?? product).name)
+        }
+        .sheet(isPresented: $showBundlingSheet, onDismiss: { Task { await loadSizes() } }) {
+            TambahProdukBundlingSheet(
+                product: product,
+                onSaved: {
+                    Task { await loadSizes() }
+                }
+            )
         }
         .sheet(isPresented: $isEditingProduct) {
             NavigationStack {
