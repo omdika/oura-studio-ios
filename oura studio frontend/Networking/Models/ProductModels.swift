@@ -651,6 +651,7 @@ struct StockAdjustmentLedgerEntry: Codable {
 // v3.96: anggota paket bundling (dari GET /products/{sku}/bundle).
 struct ProductBundleItem: Codable, Identifiable, Hashable {
     let bundleItemId: UUID
+    var id: UUID { bundleItemId }
     let productSizeId: UUID
     let sizeLabel: String
     let fabricVariantName: String?
