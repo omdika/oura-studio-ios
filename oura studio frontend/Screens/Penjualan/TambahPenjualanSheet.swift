@@ -506,7 +506,31 @@ struct TambahPenjualanSheet: View {
         do {
             let bundle = try await api.getProductBundle(sku: size.productSku)
             let memberSizes = bundle?.items.compactMap { item in
-                allSizes.first { $0.id == item.productSizeId }
+                // Untuk mock, buat ProductSizeDetail sederhana dari bundle item
+                ProductSizeDetail(
+                    id: item.productSizeId,
+                    productId: size.productId,
+                    productSku: size.productSku,
+                    productName: size.productName,
+                    sizeLabel: item.sizeLabel,
+                    fabricVariantName: item.fabricVariantName,
+                    reorderMinQty: nil,
+                    isArchived: false,
+                    currentStockQty: item.currentStockQty,
+                    productionStockQty: 0,
+                    manualStockQty: 0,
+                    latestHppBreakdown: nil,
+                    sellingPrice: size.sellingPrice,
+                    marginPct: size.marginPct,
+                    manualHppFabric: nil,
+                    manualHppPooled: nil,
+                    manualHppHardware: nil,
+                    manualHppLabor: nil,
+                    manualHppOverhead: nil,
+                    images: nil,
+                    isBundle: size.isBundle,
+                    packagingCost: size.packagingCost
+                )
             } ?? []
             await MainActor.run {
                 self.bundlePreviewSize = size
