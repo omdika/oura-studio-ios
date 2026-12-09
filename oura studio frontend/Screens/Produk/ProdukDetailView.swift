@@ -840,10 +840,10 @@ struct ProdukDetailView: View {
     }
 
     private func eventAdjustment(for category: String?, sizeLabel: String) -> Double {
-        guard isEventActive else { return 0 }
-        return EventPriceAdjustmentHelper.adjustment(
-            category: category,
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: category,
             sizeLabel: sizeLabel,
+            isActive: isEventActive,
             scrunchie: eventAdjustmentScrunchie,
             pouch: eventAdjustmentPouch,
             all: eventAdjustmentAll
