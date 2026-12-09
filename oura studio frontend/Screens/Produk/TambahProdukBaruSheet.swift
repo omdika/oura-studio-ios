@@ -44,6 +44,46 @@ struct TambahProdukBaruSheet: View {
     @State private var errorMsg: String?
     @State private var hasLoadedMaterials = false
 
+    // MARK: — Bundling fields
+    enum ProductType: String, CaseIterable {
+        case normal = "Produk Normal"
+        case bundle = "Produk Bundling"
+    }
+    @State private var productType: ProductType = .normal
+    @State private var biayaPengemasan: Double? = nil
+    @State private var allCatalogSizes: [ProductSizeDetail] = []
+    @State private var selectedMembers: [UUID: ProductBundleItem] = [:]
+    @State private var searchMemberText = ""
+    @State private var showQRScanner = false
+    @State private var isLoadingCatalogSizes = false
+
+    private var bundleStepValid: Bool {
+        !productName.trimmingCharacters(in: .whitespaces).isEmpty &&
+        !sku.trimmingCharacters(in: .whitespaces).isEmpty &&
+        !selectedMembers.isEmpty &&
+        selectedMembers.values.allSatisfy { $0.qtyPerPack >= 1 }
+    }
+
+    private var filteredCatalogSizes: [ProductSizeDetail] {
+        let active = allCatalogSizes.filter { !$0.isArchived && ($0.sellingPrice ?? 0) > 0 }
+        guard !searchMemberText.isEmpty else { return active }
+        let q = searchMemberText.lowercased()
+        return active.filter {
+            $0.productName.localizedCaseInsensitiveContains(q) ||
+            $0.productSku.localizedCaseInsensitiveContains(q) ||
+            $0.sizeLabel.localizedCaseInsensitiveContains(q) ||
+            ($0.fabricVariantName?.localizedCaseInsensitiveContains(q) ?? false)
+        }
+    }
+
+    private var stokPaketTersedia: Int {
+        guard !selectedMembers.isEmpty else { return 0 }
+        return selectedMembers.values.reduce(Int.max) { current, item in
+            let availablePerPack = item.currentStockQty / max(item.qtyPerPack, 1)
+            return min(current, availablePerPack)
+        }
+    }
+
     private let presets: [(label: String, sizes: [String])] = [
         ("Free Size", ["Free Size"]),
         ("XS – XXL", ["XS", "S", "M", "L", "XL", "XXL"]),
@@ -114,6 +154,32 @@ struct TambahProdukBaruSheet: View {
             guard isOnRecipeStep else { return }
             await loadMaterials()
         }
+        .task(id: productType) {
+            guard productType == .bundle else { return }
+            isLoadingCatalogSizes = true
+            let sizes = (try? await api.getAllProductSizes()) ?? []
+            allCatalogSizes = sizes.filter { !$0.isArchived && ($0.sellingPrice ?? 0) > 0 }
+            isLoadingCatalogSizes = false
+        }
+        .sheet(isPresented: $showQRScanner) {
+            QRScannerSheet(mode: .addToExistingSale, onProductScanned: { scannedSize in
+                if var existing = selectedMembers[scannedSize.id] {
+                    existing.qtyPerPack += 1
+                    selectedMembers[scannedSize.id] = existing
+                } else {
+                    selectedMembers[scannedSize.id] = ProductBundleItem(
+                        bundleItemId: UUID(),
+                        productSizeId: scannedSize.id,
+                        sizeLabel: scannedSize.sizeLabel,
+                        fabricVariantName: scannedSize.fabricVariantName,
+                        qtyPerPack: 1,
+                        currentStockQty: scannedSize.currentStockQty
+                    )
+                }
+                showQRScanner = false
+            })
+            .environmentObject(api)
+        }
         .alert("Ukuran Kustom", isPresented: $showCustomSizeAlert) {
             TextField("contoh: 2XL, 32, One Size", text: $customSizeInput)
                 .autocorrectionDisabled()
@@ -171,8 +237,48 @@ struct TambahProdukBaruSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    sectionLabel("Jenis Produk") {
+                        HStack(spacing: 8) {
+                            Button { productType = .normal } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Produk Normal")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(productType == .normal ? OuraTheme.Colors.accent : OuraTheme.Colors.textPrimary)
+                                    Text("Produk standar dengan resep")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(productType == .normal ? OuraTheme.Colors.accent : OuraTheme.Colors.textTertiary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(productType == .normal ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
+                                .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
+                                .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium).stroke(
+                                    productType == .normal ? OuraTheme.Colors.accent.opacity(0.5) : OuraTheme.Colors.border, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button { productType = .bundle } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Paket Bundling")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(productType == .bundle ? OuraTheme.Colors.accent : OuraTheme.Colors.textPrimary)
+                                    Text("Gabungan beberapa produk")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(productType == .bundle ? OuraTheme.Colors.accent : OuraTheme.Colors.textTertiary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(productType == .bundle ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
+                                .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
+                                .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium).stroke(
+                                    productType == .bundle ? OuraTheme.Colors.accent.opacity(0.5) : OuraTheme.Colors.border, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
                     sectionLabel("Nama Produk") {
-                        TextField("contoh: Scrunchie Mini", text: $productName)
+                        TextField(productType == .bundle ? "contoh: Paket Bundling Hemat" : "contoh: Scrunchie Mini", text: $productName)
                             .font(.system(size: 15))
                             .foregroundStyle(OuraTheme.Colors.textPrimary)
                             .autocorrectionDisabled()
@@ -181,7 +287,7 @@ struct TambahProdukBaruSheet: View {
                     }
 
                     sectionLabel("Kode SKU") {
-                        TextField("contoh: SCRMINI", text: $sku)
+                        TextField(productType == .bundle ? "contoh: BUNDHEMAT" : "contoh: SCRMINI", text: $sku)
                             .font(.system(size: 15))
                             .foregroundStyle(OuraTheme.Colors.textPrimary)
                             .autocorrectionDisabled()
@@ -203,107 +309,227 @@ struct TambahProdukBaruSheet: View {
                         )
                     }
 
-                    sectionLabel("Ukuran") {
-                        ScrollView(.horizontal, showsIndicators: false) {
+                    if productType == .bundle {
+                        CurrencyInputField(
+                            label: "Biaya Pengemasan per Paket",
+                            caption: "Dikeluarkan sekali per paket terjual",
+                            value: $biayaPengemasan
+                        )
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("PILIH ANGGOTA PRODUK")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(OuraTheme.Colors.textTertiary)
+                                .textCase(.uppercase)
+                                .tracking(0.5)
+
                             HStack(spacing: 8) {
-                                ForEach(presets, id: \.label) { preset in
-                                    let isActive = preset.sizes == selectedSizes
-                                    Button { selectedSizes = preset.sizes } label: {
-                                        Text(preset.label)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(isActive ? OuraTheme.Colors.accent : OuraTheme.Colors.textSecondary)
-                                            .padding(.horizontal, 14).padding(.vertical, 8)
-                                            .background(isActive ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
-                                            .clipShape(Capsule())
-                                            .overlay(Capsule().stroke(isActive ? OuraTheme.Colors.accent.opacity(0.4) : OuraTheme.Colors.border, lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .animation(.easeInOut(duration: 0.15), value: selectedSizes)
-                                }
-                            }
-                        }
-
-                        if !selectedSizes.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 6) {
-                                    ForEach(selectedSizes, id: \.self) { size in
-                                        HStack(spacing: 5) {
-                                            Text(size)
-                                                .font(.system(size: 13, weight: .medium))
-                                                .foregroundStyle(OuraTheme.Colors.textPrimary)
-                                            Button { selectedSizes.removeAll { $0 == size } } label: {
-                                                Image(systemName: "xmark")
-                                                    .font(.system(size: 10, weight: .bold))
-                                                    .foregroundStyle(OuraTheme.Colors.textTertiary)
-                                            }
-                                            .buttonStyle(.borderless)
+                                    Image(systemName: "magnifyingglass")
+                                        .foregroundStyle(.secondary)
+                                    TextField("Cari nama, SKU, atau varian...", text: $searchMemberText)
+                                        .autocorrectionDisabled()
+                                    if !searchMemberText.isEmpty {
+                                        Button { searchMemberText = "" } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundStyle(.secondary)
                                         }
-                                        .padding(.leading, 10).padding(.trailing, 8).padding(.vertical, 6)
-                                        .background(OuraTheme.Colors.surfaceCard)
-                                        .clipShape(Capsule())
-                                        .overlay(Capsule().stroke(OuraTheme.Colors.border, lineWidth: 1))
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(8)
+                                .background(Color(.systemGray6))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                                Button { showQRScanner = true } label: {
+                                    Image(systemName: "qrcode.viewfinder")
+                                        .font(.system(size: 20))
+                                        .frame(width: 40, height: 40)
+                                        .background(OuraTheme.Colors.accentLight)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            if isLoadingCatalogSizes {
+                                ProgressView()
+                            } else if filteredCatalogSizes.isEmpty {
+                                Text("Tidak ada produk/varian yang cocok.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(OuraTheme.Colors.textTertiary)
+                            } else {
+                                ForEach(filteredCatalogSizes, id: \.id) { size in
+                                    BundleMemberSelectRow(
+                                        size: size,
+                                        isSelected: selectedMembers[size.id] != nil,
+                                        qtyPerPack: Binding(
+                                            get: { Double(selectedMembers[size.id]?.qtyPerPack ?? 1) },
+                                            set: { newValue in
+                                                let qty = Int(newValue ?? 1)
+                                                if qty < 1 { return }
+                                                if var existing = selectedMembers[size.id] {
+                                                    existing.qtyPerPack = qty
+                                                    selectedMembers[size.id] = existing
+                                                } else {
+                                                    selectedMembers[size.id] = ProductBundleItem(
+                                                        bundleItemId: UUID(),
+                                                        productSizeId: size.id,
+                                                        sizeLabel: size.sizeLabel,
+                                                        fabricVariantName: size.fabricVariantName,
+                                                        qtyPerPack: qty,
+                                                        currentStockQty: size.currentStockQty
+                                                    )
+                                                }
+                                            }
+                                        ),
+                                        onToggle: {
+                                            if selectedMembers[size.id] != nil {
+                                                selectedMembers.removeValue(forKey: size.id)
+                                            } else {
+                                                selectedMembers[size.id] = ProductBundleItem(
+                                                    bundleItemId: UUID(),
+                                                    productSizeId: size.id,
+                                                    sizeLabel: size.sizeLabel,
+                                                    fabricVariantName: size.fabricVariantName,
+                                                    qtyPerPack: 1,
+                                                    currentStockQty: size.currentStockQty
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            if !selectedMembers.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Ringkasan Paket")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(OuraTheme.Colors.textPrimary)
+                                    HStack {
+                                        Text("Stok paket tersedia (perkiraan)")
+                                        Spacer()
+                                        Text("\(stokPaketTersedia) paket")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(OuraTheme.Colors.accent)
+                                    }
+                                    ForEach(Array(selectedMembers.values.sorted { $0.sizeLabel < $1.sizeLabel }), id: \.productSizeId) { item in
+                                        HStack {
+                                            Text(item.sizeLabel + (item.fabricVariantName.map { " · \($0)" } ?? ""))
+                                            Spacer()
+                                            Text("× \(item.qtyPerPack)")
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .font(.caption)
+                                    }
+                                }
+                                .padding(12)
+                                .background(OuraTheme.Colors.surfaceSheet)
+                                .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
+                            }
+                        }
+                    } else {
+                        sectionLabel("Ukuran") {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(presets, id: \.label) { preset in
+                                        let isActive = preset.sizes == selectedSizes
+                                        Button { selectedSizes = preset.sizes } label: {
+                                            Text(preset.label)
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(isActive ? OuraTheme.Colors.accent : OuraTheme.Colors.textSecondary)
+                                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                                .background(isActive ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
+                                                .clipShape(Capsule())
+                                                .overlay(Capsule().stroke(isActive ? OuraTheme.Colors.accent.opacity(0.4) : OuraTheme.Colors.border, lineWidth: 1))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .animation(.easeInOut(duration: 0.15), value: selectedSizes)
                                     }
                                 }
                             }
-                        }
 
-                        Button { showCustomSizeAlert = true } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "plus").font(.system(size: 11, weight: .bold))
-                                Text("Ukuran Kustom").font(.system(size: 13, weight: .semibold))
-                            }
-                            .foregroundStyle(OuraTheme.Colors.accent)
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(OuraTheme.Colors.accentLight)
-                            .clipShape(Capsule())
-                            .overlay(Capsule().stroke(OuraTheme.Colors.accent.opacity(0.35), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-
-                        Text("Bisa tambah ukuran lain nanti di detail produk.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(OuraTheme.Colors.textTertiary)
-                    }
-
-                    sectionLabel("Tipe Produk") {
-                        HStack(spacing: 8) {
-                            Button { isFabricVariant = true } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Varian Kain")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textPrimary)
-                                    Text("Tiap kain jadi varian produk tersendiri")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textTertiary)
+                            if !selectedSizes.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(selectedSizes, id: \.self) { size in
+                                            HStack(spacing: 5) {
+                                                Text(size)
+                                                    .font(.system(size: 13, weight: .medium))
+                                                    .foregroundStyle(OuraTheme.Colors.textPrimary)
+                                                Button { selectedSizes.removeAll { $0 == size } } label: {
+                                                    Image(systemName: "xmark")
+                                                        .font(.system(size: 10, weight: .bold))
+                                                        .foregroundStyle(OuraTheme.Colors.textTertiary)
+                                                }
+                                                .buttonStyle(.borderless)
+                                            }
+                                            .padding(.leading, 10).padding(.trailing, 8).padding(.vertical, 6)
+                                            .background(OuraTheme.Colors.surfaceCard)
+                                            .clipShape(Capsule())
+                                            .overlay(Capsule().stroke(OuraTheme.Colors.border, lineWidth: 1))
+                                        }
+                                    }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                                .background(isFabricVariant ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
-                                .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
-                                .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium).stroke(
-                                    isFabricVariant ? OuraTheme.Colors.accent.opacity(0.5) : OuraTheme.Colors.border, lineWidth: 1))
+                            }
+
+                            Button { showCustomSizeAlert = true } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                                    Text("Ukuran Kustom").font(.system(size: 13, weight: .semibold))
+                                }
+                                .foregroundStyle(OuraTheme.Colors.accent)
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(OuraTheme.Colors.accentLight)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(OuraTheme.Colors.accent.opacity(0.35), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
-                            .animation(.easeInOut(duration: 0.15), value: isFabricVariant)
 
-                            Button { isFabricVariant = false } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Kombo Kain")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(!isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textPrimary)
-                                    Text("Semua kain masuk dalam satu resep")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(!isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textTertiary)
+                            Text("Bisa tambah ukuran lain nanti di detail produk.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(OuraTheme.Colors.textTertiary)
+                        }
+
+                        sectionLabel("Tipe Produk") {
+                            HStack(spacing: 8) {
+                                Button { isFabricVariant = true } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("Varian Kain")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textPrimary)
+                                        Text("Tiap kain jadi varian produk tersendiri")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textTertiary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(12)
+                                    .background(isFabricVariant ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
+                                    .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
+                                    .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium).stroke(
+                                        isFabricVariant ? OuraTheme.Colors.accent.opacity(0.5) : OuraTheme.Colors.border, lineWidth: 1))
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                                .background(!isFabricVariant ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
-                                .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
-                                .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium).stroke(
-                                    !isFabricVariant ? OuraTheme.Colors.accent.opacity(0.5) : OuraTheme.Colors.border, lineWidth: 1))
+                                .buttonStyle(.plain)
+                                .animation(.easeInOut(duration: 0.15), value: isFabricVariant)
+
+                                Button { isFabricVariant = false } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("Kombo Kain")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(!isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textPrimary)
+                                        Text("Semua kain masuk dalam satu resep")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(!isFabricVariant ? OuraTheme.Colors.accent : OuraTheme.Colors.textTertiary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(12)
+                                    .background(!isFabricVariant ? OuraTheme.Colors.accentLight : OuraTheme.Colors.surfaceSheet)
+                                    .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium))
+                                    .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.medium).stroke(
+                                        !isFabricVariant ? OuraTheme.Colors.accent.opacity(0.5) : OuraTheme.Colors.border, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .animation(.easeInOut(duration: 0.15), value: isFabricVariant)
                             }
-                            .buttonStyle(.plain)
-                            .animation(.easeInOut(duration: 0.15), value: isFabricVariant)
                         }
                     }
                 }
@@ -313,51 +539,98 @@ struct TambahProdukBaruSheet: View {
             VStack(spacing: 0) {
                 Divider().overlay(OuraTheme.Colors.separator)
                 VStack(spacing: 10) {
-                    // Primary: go to recipe step
-                    Button {
-                        activeSizeLabel = selectedSizes.first ?? ""
-                        withAnimation(.easeInOut(duration: 0.2)) { isOnRecipeStep = true }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Lanjutkan ke Resep")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                            Image(systemName: "arrow.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .frame(maxWidth: .infinity).frame(height: 50)
-                        .background(step1Valid ? OuraTheme.Colors.accentGradient : LinearGradient(colors: [OuraTheme.Colors.border], startPoint: .leading, endPoint: .trailing))
-                        .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.large))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!step1Valid || isSaving)
-
-                    // Secondary: save product only
-                    Button {
-                        Task { await saveProductOnly() }
-                    } label: {
-                        HStack {
-                            if isSaving {
-                                ProgressView().tint(OuraTheme.Colors.accent)
-                            } else {
-                                Text("Simpan Tanpa Resep")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(step1Valid ? OuraTheme.Colors.accent : OuraTheme.Colors.textDisabled)
+                    if productType == .bundle {
+                        Button { Task { await saveBundleProduct() } } label: {
+                            HStack {
+                                if isSaving { ProgressView().tint(.white) }
+                                else {
+                                    Text("Simpan Produk Bundling")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                }
                             }
+                            .frame(maxWidth: .infinity).frame(height: 50)
+                            .background(bundleStepValid ? OuraTheme.Colors.accentGradient : LinearGradient(colors: [OuraTheme.Colors.border], startPoint: .leading, endPoint: .trailing))
+                            .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.large))
                         }
-                        .frame(maxWidth: .infinity).frame(height: 48)
-                        .background(OuraTheme.Colors.surfaceSheet)
-                        .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.large))
-                        .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.large).stroke(OuraTheme.Colors.border, lineWidth: 1))
+                        .buttonStyle(.plain)
+                        .disabled(!bundleStepValid || isSaving)
+                    } else {
+                        // Primary: go to recipe step
+                        Button {
+                            activeSizeLabel = selectedSizes.first ?? ""
+                            withAnimation(.easeInOut(duration: 0.2)) { isOnRecipeStep = true }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("Lanjutkan ke Resep")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .frame(maxWidth: .infinity).frame(height: 50)
+                            .background(step1Valid ? OuraTheme.Colors.accentGradient : LinearGradient(colors: [OuraTheme.Colors.border], startPoint: .leading, endPoint: .trailing))
+                            .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.large))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!step1Valid || isSaving)
+
+                        // Secondary: save product only
+                        Button {
+                            Task { await saveProductOnly() }
+                        } label: {
+                            HStack {
+                                if isSaving {
+                                    ProgressView().tint(OuraTheme.Colors.accent)
+                                } else {
+                                    Text("Simpan Tanpa Resep")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(step1Valid ? OuraTheme.Colors.accent : OuraTheme.Colors.textDisabled)
+                                }
+                            }
+                            .frame(maxWidth: .infinity).frame(height: 48)
+                            .background(OuraTheme.Colors.surfaceSheet)
+                            .clipShape(RoundedRectangle(cornerRadius: OuraTheme.Radius.large))
+                            .overlay(RoundedRectangle(cornerRadius: OuraTheme.Radius.large).stroke(OuraTheme.Colors.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!step1Valid || isSaving)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!step1Valid || isSaving)
                 }
                 .padding(16)
             }
             .background(OuraTheme.Colors.background)
         }
+    }
+
+    private func saveBundleProduct() async {
+        isSaving = true
+        defer { isSaving = false }
+        errorMsg = nil
+        do {
+            let prod = try await api.createProduct(
+                name: productName.trimmingCharacters(in: .whitespaces),
+                sku: sku.trimmingCharacters(in: .whitespaces).isEmpty ? nil : sku.trimmingCharacters(in: .whitespaces),
+                category: selectedCategory
+            )
+            _ = try await api.patchProductBundle(
+                sku: prod.sku,
+                name: productName,
+                category: selectedCategory,
+                isBundle: true,
+                packagingCost: biayaPengemasan ?? 0
+            )
+            for item in selectedMembers.values {
+                _ = try await api.addBundleItem(
+                    sku: prod.sku,
+                    productSizeId: item.productSizeId,
+                    qtyPerPack: item.qtyPerPack
+                )
+            }
+            dismiss()
+        } catch let e as APIError { errorMsg = e.errorDescription }
+        catch { errorMsg = error.localizedDescription }
     }
 
     // MARK: — Step 2: Recipe

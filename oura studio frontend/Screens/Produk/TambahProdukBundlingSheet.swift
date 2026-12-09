@@ -22,6 +22,19 @@ struct TambahProdukBundlingSheet: View {
     @State private var selectedMembers: [UUID: ProductBundleItem] = [:] // productSizeId -> item
     @State private var isLoadingSizes = false
     @State private var errorMsg: String?
+    @State private var searchMemberText = ""
+    @State private var showQRScanner = false
+
+    private var filteredSizes: [ProductSizeDetail] {
+        guard !searchMemberText.isEmpty else { return allSizes }
+        let q = searchMemberText.lowercased()
+        return allSizes.filter {
+            $0.productName.localizedCaseInsensitiveContains(q) ||
+            $0.productSku.localizedCaseInsensitiveContains(q) ||
+            $0.sizeLabel.localizedCaseInsensitiveContains(q) ||
+            ($0.fabricVariantName?.localizedCaseInsensitiveContains(q) ?? false)
+        }
+    }
 
     // MARK: Section 3 — Save state
     @State private var isSaving = false
@@ -64,7 +77,37 @@ struct TambahProdukBundlingSheet: View {
                 }
 
                 // MARK: Section 2
-                Section("Pilih Anggota Produk") {
+                Section {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.secondary)
+                            TextField("Cari nama, SKU, atau varian...", text: $searchMemberText)
+                                .autocorrectionDisabled()
+                            if !searchMemberText.isEmpty {
+                                Button { searchMemberText = "" } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(8)
+                        .background(Color(.systemGray6))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                        Button { showQRScanner = true } label: {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.system(size: 20))
+                                .frame(width: 40, height: 40)
+                                .background(OuraTheme.Colors.accentLight)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+
                     if isLoadingSizes {
                         HStack {
                             ProgressView()
@@ -73,11 +116,11 @@ struct TambahProdukBundlingSheet: View {
                     } else if let errorMsg {
                         Text(errorMsg)
                             .foregroundStyle(.red)
-                    } else if allSizes.isEmpty {
-                        Text("Tidak ada produk/varian yang tersedia.")
+                    } else if filteredSizes.isEmpty {
+                        Text("Tidak ada produk/varian yang cocok.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(Array(allSizes.enumerated()), id: \.offset) { idx, size in
+                        ForEach(filteredSizes, id: \.id) { size in
                             BundleMemberSelectRow(
                                 size: size,
                                 isSelected: selectedMembers[size.id] != nil,
@@ -118,6 +161,8 @@ struct TambahProdukBundlingSheet: View {
                             )
                         }
                     }
+                } header: {
+                    Text("Pilih Anggota Produk")
                 }
 
                 // MARK: Section 3
@@ -165,6 +210,25 @@ struct TambahProdukBundlingSheet: View {
         } message: {
             Text(saveError ?? "")
         }
+        .sheet(isPresented: $showQRScanner) {
+            QRScannerSheet(mode: .addToExistingSale, onProductScanned: { scannedSize in
+                if var existing = selectedMembers[scannedSize.id] {
+                    existing.qtyPerPack += 1
+                    selectedMembers[scannedSize.id] = existing
+                } else {
+                    selectedMembers[scannedSize.id] = ProductBundleItem(
+                        bundleItemId: UUID(),
+                        productSizeId: scannedSize.id,
+                        sizeLabel: scannedSize.sizeLabel,
+                        fabricVariantName: scannedSize.fabricVariantName,
+                        qtyPerPack: 1,
+                        currentStockQty: scannedSize.currentStockQty
+                    )
+                }
+                showQRScanner = false
+            })
+            .environmentObject(api)
+        }
     }
 
     // MARK: - Actions
@@ -173,9 +237,8 @@ struct TambahProdukBundlingSheet: View {
         isLoadingSizes = true
         Task {
             do {
-                // Ambil semua ukuran produk non-archived sebagai kandidat anggota bundling.
-                let sizes = try await api.getProductSizes(sku: product.sku)
-                // Filter hanya yang bisa jadi anggota (non-archived, punya harga jual)
+                // Ambil seluruh ukuran produk dari katalog sebagai kandidat anggota bundling.
+                let sizes = try await api.getAllProductSizes()
                 let candidates = sizes.filter { !$0.isArchived && ($0.sellingPrice ?? 0) > 0 }
                 await MainActor.run {
                     self.allSizes = candidates
@@ -234,7 +297,7 @@ struct TambahProdukBundlingSheet: View {
 }
 
 /// Baris pemilihan anggota bundling (untuk Section 2).
-private struct BundleMemberSelectRow: View {
+struct BundleMemberSelectRow: View {
     let size: ProductSizeDetail
     let isSelected: Bool
     @Binding var qtyPerPack: Double
