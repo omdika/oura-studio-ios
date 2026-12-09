@@ -1776,6 +1776,14 @@ struct ProdukSizeDetailView: View {
             pouch: eventAdjustmentPouch,
             all: eventAdjustmentAll)
     }
+
+    private var maxBundleStockToAdd: Int {
+        guard size.isBundle, !bundleItems.isEmpty else { return Int.max }
+        return bundleItems.reduce(Int.max) { current, item in
+            let availableToAdd = item.currentStockQty / max(item.qtyPerPack, 1)
+            return min(current, availableToAdd)
+        }
+    }
     @State private var isEditing = false
     @State private var editSellingPrice: Double?
     @State private var editReorderMin: Double?
@@ -2277,9 +2285,18 @@ struct ProdukSizeDetailView: View {
                 Divider().overlay(OuraTheme.Colors.separator)
                 VStack(alignment: .leading, spacing: 4) {
                     NumericInputField(label: "Stok (pcs)", value: $editStockQty, unit: "pcs")
-                    Text("Atur total stok saat ini. Selisih akan dicatat sebagai penyesuaian manual.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(OuraTheme.Colors.textTertiary)
+                    if size.isBundle {
+                        Text("Batas maksimal penambahan stok paket berdasarkan komponen: \(maxBundleStockToAdd) paket tambahan (maks. total \(size.currentStockQty + maxBundleStockToAdd)).")
+                            .font(.system(size: 11))
+                            .foregroundStyle(
+                                (editStockQty ?? Double(size.currentStockQty)) > Double(size.currentStockQty + maxBundleStockToAdd)
+                                ? OuraTheme.Colors.dangerText : OuraTheme.Colors.textTertiary
+                            )
+                    } else {
+                        Text("Atur total stok saat ini. Selisih akan dicatat sebagai penyesuaian manual.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(OuraTheme.Colors.textTertiary)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     CurrencyInputField(label: "Harga Jual", value: $editSellingPrice)
@@ -2596,15 +2613,20 @@ struct ProdukSizeDetailView: View {
     private func saveEdits() async {
         isSaving = true; errorMsg = nil; successMsg = nil
         let includeManualHpp = editHppTotal > 0 && size.latestHppBreakdown == nil
-        // v3.57b: single PATCH with optional stock adjustment to avoid 3-call waterfall
-        // (PATCH + POST /stock/adjustments + GET detail = ~700ms). Backend now handles
-        // adjust_stock_by in same transaction and returns updated ProductSizeOut with
-        // fresh stock aggregates, so no second round-trip is needed.
         let diff: Int? = {
             guard let newStock = editStockQty else { return nil }
             let d = Int(newStock) - size.currentStockQty
             return d != 0 ? d : nil
         }()
+
+        if size.isBundle, let d = diff, d > 0 {
+            if d > maxBundleStockToAdd {
+                isSaving = false
+                errorMsg = "Jumlah penambahan melebihi stok komponen tersedia (\(maxBundleStockToAdd) paket tambahan)."
+                return
+            }
+        }
+
         do {
             let updated = try await api.patchProductSize(sku: size.productSku, sizeId: size.id,
                 PatchProductSizeRequest(
@@ -2618,6 +2640,23 @@ struct ProdukSizeDetailView: View {
                     adjustStockBy: diff,
                     adjustStockReason: diff != nil ? "adjustment" : nil),
                 productName: size.productName)
+
+            if size.isBundle, let d = diff, d != 0 {
+                for item in bundleItems {
+                    let deductDelta = d * item.qtyPerPack
+                    if deductDelta != 0 {
+                        let componentAdjust = -deductDelta
+                        _ = try? await api.adjustStock(
+                            sku: item.productName,
+                            sizeId: item.productSizeId,
+                            qty: componentAdjust,
+                            reason: "Penyesuaian stok bundling: \(size.productName)"
+                        )
+                    }
+                }
+                bundleItems = (try? await api.getProductBundle(sku: size.productSku))?.items ?? []
+            }
+
             size = updated
             editStockQty = nil
             isSaving = false
@@ -2859,7 +2898,21 @@ struct TambahStokSheet: View {
         isSaving = true; defer { isSaving = false }
         errorMsg = nil
         do {
-            if deductBahan {
+            if size.isBundle {
+                let addQty = Int(q)
+                if addQty > maxBundleStock {
+                    errorMsg = "Jumlah penambahan melebihi stok komponen tersedia (\(maxBundleStock) paket)."
+                    return
+                }
+                _ = try await api.adjustStock(sku: size.productSku, sizeId: size.id,
+                                              qty: addQty, reason: "adjustment",
+                                              note: note.trimmingCharacters(in: .whitespaces).isEmpty ? nil : note)
+                for item in bundleItems {
+                    let deductQty = addQty * item.qtyPerPack
+                    _ = try await api.adjustStock(sku: item.productName, sizeId: item.productSizeId,
+                                                  qty: -deductQty, reason: "Penambahan stok bundling: \(size.productName)")
+                }
+            } else if deductBahan {
                 if let spec = relatedSpec {
                     _ = try await api.addStockFromBahan(sku: size.productSku, sizeId: size.id,
                                                         qty: Int(q), specId: spec.id,
