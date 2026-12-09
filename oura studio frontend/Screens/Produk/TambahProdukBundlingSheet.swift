@@ -358,6 +358,7 @@ struct TambahProdukBundlingSheet: View {
             }
 
             await MainActor.run {
+                QRCatalogStore.shared.invalidate()
                 onSaved?()
                 dismiss()
             }

@@ -702,6 +702,7 @@ struct TambahProdukBaruSheet: View {
                     qtyPerPack: item.qtyPerPack
                 )
             }
+            QRCatalogStore.shared.invalidate()
             dismiss()
         } catch let e as APIError { errorMsg = e.errorDescription }
         catch { errorMsg = error.localizedDescription }

@@ -174,7 +174,10 @@ struct QRGeneratorView: View {
                 loadTask = Task { await loadLedger() }
             }
         }
-        .task { await loadData() }
+        .task { 
+            QRCatalogStore.shared.invalidate()
+            await loadData() 
+        }
         .onDisappear { loadTask?.cancel() }
     }
 

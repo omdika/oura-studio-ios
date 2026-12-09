@@ -957,6 +957,7 @@ struct ProdukDetailView: View {
                 name: editName.trimmingCharacters(in: .whitespaces),
                 category: editCategory
             )
+            QRCatalogStore.shared.invalidate()
             currentProduct = updated
             onProductChanged?()
             isEditingProduct = false
@@ -1777,6 +1778,7 @@ struct ProdukSizeDetailView: View {
     @State private var showAddStock = false
     @State private var errorMsg: String?
     @State private var successMsg: String?
+    @State private var bundleItems: [ProductBundleItem] = []
 
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var isUploading = false
@@ -1832,7 +1834,8 @@ struct ProdukSizeDetailView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 13))
-                            Text(msg).font(.system(size: 13))
+                            let textLabel = Text(msg)
+                            textLabel.font(.system(size: 13))
                         }
                         .foregroundStyle(OuraTheme.Colors.greenAccent)
                         .padding(12)
@@ -1903,10 +1906,18 @@ struct ProdukSizeDetailView: View {
             async let a: Void = refreshSize()
             async let b: Void = loadSpec()
             async let c: Void = resolveCategoryIfNeeded()
-            _ = await (a, b, c)
+            async let d: Void = {
+                if size.isBundle {
+                    bundleItems = (try? await api.getProductBundle(sku: size.productSku))?.items ?? []
+                }
+            }()
+            _ = await (a, b, c, d)
         }
         .sheet(isPresented: $showAddStock, onDismiss: { Task { await refreshSize() } }) {
-            TambahStokSheet(size: size)
+            TambahStokSheet(
+                size: size,
+                bundleItems: bundleItems
+            )
         }
         .alert("Hapus Foto", isPresented: $showDeleteConfirmation, presenting: imageToDelete) { img in
             Button("Hapus", role: .destructive) {
@@ -2159,6 +2170,9 @@ struct ProdukSizeDetailView: View {
         guard let fresh = try? await api.getProductSizes(sku: size.productSku, productName: size.productName),
               let updated = fresh.first(where: { $0.id == size.id }) else { return }
         size = updated
+        if size.isBundle {
+            bundleItems = (try? await api.getProductBundle(sku: size.productSku))?.items ?? []
+        }
     }
 
     private func loadSpec() async {
@@ -2637,6 +2651,7 @@ struct TambahStokSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let size: ProductSizeDetail
+    let bundleItems: [ProductBundleItem]
 
     @State private var qty: Double? = nil
     @State private var note: String = ""
@@ -2653,6 +2668,14 @@ struct TambahStokSheet: View {
 
     private var hasFabricVariant: Bool { size.fabricVariantName != nil }
 
+    private var maxBundleStock: Int {
+        guard size.isBundle, !bundleItems.isEmpty else { return 0 }
+        return bundleItems.reduce(Int.max) { current, item in
+            let availablePerPack = item.currentStockQty / max(item.qtyPerPack, 1)
+            return min(current, availablePerPack)
+        }
+    }
+
     private var canSave: Bool {
         guard (qty ?? 0) > 0 else { return false }
         if deductBahan && relatedSpec == nil {
@@ -2665,6 +2688,25 @@ struct TambahStokSheet: View {
         NavigationStack {
             ZStack {
                 Form {
+                    if size.isBundle {
+                        Section {
+                            HStack {
+                                Text("Stok Paket Tersedia (Komponen)")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(OuraTheme.Colors.textSecondary)
+                                Spacer()
+                                Text("\(maxBundleStock) paket")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(OuraTheme.Colors.accent)
+                            }
+                            .listRowBackground(OuraTheme.Colors.surfaceCard)
+                        } header: {
+                            OuraSectionHeader(title: "Info Bundling")
+                        } footer: {
+                            Text("Batas maksimum paket yang dapat ditambah disesuaikan dengan ketersediaan stok varian produk anggota.")
+                        }
+                    }
+
                     Section {
                         NumericInputField(label: "Jumlah", value: $qty, unit: "pcs")
                             .listRowBackground(OuraTheme.Colors.surfaceCard)
@@ -2673,7 +2715,12 @@ struct TambahStokSheet: View {
                           if (qty ?? 0) <= 0 {
                               Text("Masukkan jumlah pcs yang ingin ditambahkan.")
                           } else {
-                              Text("Akan menambah \((qty ?? 0).formatted()) pcs ke stok saat ini (\(size.currentStockQty) pcs).")
+                              if size.isBundle && (qty ?? 0) > Double(maxBundleStock) {
+                                  Text("⚠️ Peringatan: Jumlah yang dimasukkan (\((qty ?? 0).formatted())) melebihi stok paket tersedia dari komponen (\(maxBundleStock) paket).")
+                                      .foregroundStyle(OuraTheme.Colors.warningText)
+                              } else {
+                                  Text("Akan menambah \((qty ?? 0).formatted()) pcs ke stok saat ini (\(size.currentStockQty) pcs).")
+                              }
                           }
                       }
 
