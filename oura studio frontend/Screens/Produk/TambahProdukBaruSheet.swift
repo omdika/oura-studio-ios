@@ -57,6 +57,32 @@ struct TambahProdukBaruSheet: View {
     @State private var showQRScanner = false
     @State private var isLoadingCatalogSizes = false
 
+    // MARK: Intercept harga event
+    @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
+
+    private func eventAdjustment(for category: String?, sizeLabel: String) -> Double {
+        guard isEventActive else { return 0 }
+        return EventPriceAdjustmentHelper.adjustment(
+            category: category,
+            sizeLabel: sizeLabel,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll
+        )
+    }
+
+    private var estimatedBundlePrice: Double {
+        let membersTotal = selectedMembers.values.reduce(0.0) { sum, item in
+            let base = item.sellingPrice ?? 0
+            let adj = eventAdjustment(for: item.productCategory, sizeLabel: item.sizeLabel)
+            return sum + (base + adj) * Double(item.qtyPerPack)
+        }
+        return membersTotal + (biayaPengemasan ?? 0)
+    }
+
     private var bundleStepValid: Bool {
         !productName.trimmingCharacters(in: .whitespaces).isEmpty &&
         !sku.trimmingCharacters(in: .whitespaces).isEmpty &&
@@ -374,6 +400,9 @@ struct TambahProdukBaruSheet: View {
                                                     selectedMembers[size.id] = ProductBundleItem(
                                                         bundleItemId: UUID(),
                                                         productSizeId: size.id,
+                                                        productName: size.productName,
+                                                        productCategory: size.productCategory,
+                                                        sellingPrice: size.sellingPrice,
                                                         sizeLabel: size.sizeLabel,
                                                         fabricVariantName: size.fabricVariantName,
                                                         qtyPerPack: qty,
@@ -382,6 +411,7 @@ struct TambahProdukBaruSheet: View {
                                                 }
                                             }
                                         ),
+                                        eventAdjustment: eventAdjustment(for: size.productCategory, sizeLabel: size.sizeLabel),
                                         onToggle: {
                                             if selectedMembers[size.id] != nil {
                                                 selectedMembers.removeValue(forKey: size.id)
@@ -389,6 +419,9 @@ struct TambahProdukBaruSheet: View {
                                                 selectedMembers[size.id] = ProductBundleItem(
                                                     bundleItemId: UUID(),
                                                     productSizeId: size.id,
+                                                    productName: size.productName,
+                                                    productCategory: size.productCategory,
+                                                    sellingPrice: size.sellingPrice,
                                                     sizeLabel: size.sizeLabel,
                                                     fabricVariantName: size.fabricVariantName,
                                                     qtyPerPack: 1,
@@ -406,20 +439,45 @@ struct TambahProdukBaruSheet: View {
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(OuraTheme.Colors.textPrimary)
                                     HStack {
+                                        Text("Perkiraan Harga Jual Paket")
+                                        Spacer()
+                                        Text(estimatedBundlePrice.rupiahFormatted)
+                                            .font(.subheadline.weight(.bold))
+                                            .foregroundStyle(OuraTheme.Colors.accent)
+                                    }
+                                    HStack {
                                         Text("Stok paket tersedia (perkiraan)")
                                         Spacer()
                                         Text("\(stokPaketTersedia) paket")
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(OuraTheme.Colors.accent)
                                     }
+                                    Divider().overlay(OuraTheme.Colors.separator)
                                     ForEach(Array(selectedMembers.values.sorted { $0.sizeLabel < $1.sizeLabel }), id: \.productSizeId) { item in
-                                        HStack {
-                                            Text(item.sizeLabel + (item.fabricVariantName.map { " · \($0)" } ?? ""))
-                                            Spacer()
-                                            Text("× \(item.qtyPerPack)")
-                                                .foregroundStyle(.secondary)
+                                        let baseP = item.sellingPrice ?? 0
+                                        let adj = eventAdjustment(for: item.productCategory, sizeLabel: item.sizeLabel)
+                                        let unitP = baseP + adj
+                                        let subP = unitP * Double(item.qtyPerPack)
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack {
+                                                Text(item.productName)
+                                                    .font(.subheadline.weight(.semibold))
+                                                Spacer()
+                                                Text(subP.rupiahFormatted)
+                                                    .font(.subheadline.weight(.semibold))
+                                            }
+                                            HStack {
+                                                Text("Varian: \(item.sizeLabel)\(item.fabricVariantName.map { " · \($0)" } ?? "") · Satuan: \(unitP.rupiahFormatted)")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                Spacer()
+                                                Text("× \(item.qtyPerPack)")
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(OuraTheme.Colors.accent)
+                                            }
                                         }
-                                        .font(.caption)
+                                        .padding(.vertical, 2)
                                     }
                                 }
                                 .padding(12)

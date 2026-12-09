@@ -733,7 +733,16 @@ struct ProdukDetailView: View {
             }
 
             if let bundle = bundleDetail {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Perkiraan Harga Jual Paket")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(OuraTheme.Colors.textSecondary)
+                        Spacer()
+                        Text(bundleEffectivePrice.rupiahFormatted)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(OuraTheme.Colors.accent)
+                    }
                     HStack {
                         Text("Biaya Pengemasan")
                             .font(.system(size: 13))
@@ -755,7 +764,7 @@ struct ProdukDetailView: View {
 
                     Divider().overlay(OuraTheme.Colors.separator)
 
-                    Text("Anggota Paket:")
+                    Text("Anggota Paket (Detail):")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(OuraTheme.Colors.textTertiary)
                         .textCase(.uppercase)
@@ -766,19 +775,40 @@ struct ProdukDetailView: View {
                             .foregroundStyle(OuraTheme.Colors.textSecondary)
                     } else {
                         ForEach(bundle.items, id: \.bundleItemId) { item in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.sizeLabel + (item.fabricVariantName.map { " · \($0)" } ?? ""))
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(OuraTheme.Colors.textPrimary)
-                                    Text("Stok satuan: \(item.currentStockQty) pcs")
+                            let baseP = item.sellingPrice ?? 0
+                            let adj = eventAdjustment(for: item.productCategory, sizeLabel: item.sizeLabel)
+                            let unitP = baseP + adj
+                            let subP = unitP * Double(item.qtyPerPack)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(alignment: .top) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.productName)
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(OuraTheme.Colors.textPrimary)
+                                        Text("Varian: \(item.sizeLabel)\(item.fabricVariantName.map { " · \($0)" } ?? "")")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(OuraTheme.Colors.textSecondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(subP.rupiahFormatted)
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(OuraTheme.Colors.textPrimary)
+                                        Text("× \(item.qtyPerPack) / paket")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(OuraTheme.Colors.accent)
+                                    }
+                                }
+                                HStack {
+                                    Text("Harga satuan: \(unitP.rupiahFormatted)")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(OuraTheme.Colors.textTertiary)
+                                    Spacer()
+                                    Text("Stok: \(item.currentStockQty) pcs")
                                         .font(.system(size: 11))
                                         .foregroundStyle(OuraTheme.Colors.textTertiary)
                                 }
-                                Spacer()
-                                Text("× \(item.qtyPerPack) / paket")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(OuraTheme.Colors.textSecondary)
                             }
                             .padding(.vertical, 6)
                             if item.bundleItemId != bundle.items.last?.bundleItemId {
@@ -807,6 +837,27 @@ struct ProdukDetailView: View {
             let availablePerPack = item.currentStockQty / max(item.qtyPerPack, 1)
             return min(current, availablePerPack)
         }
+    }
+
+    private func eventAdjustment(for category: String?, sizeLabel: String) -> Double {
+        guard isEventActive else { return 0 }
+        return EventPriceAdjustmentHelper.adjustment(
+            category: category,
+            sizeLabel: sizeLabel,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll
+        )
+    }
+
+    private var bundleEffectivePrice: Double {
+        guard let bundle = bundleDetail else { return 0 }
+        let membersTotal = bundle.items.reduce(0.0) { sum, item in
+            let base = item.sellingPrice ?? 0
+            let adj = eventAdjustment(for: item.productCategory, sizeLabel: item.sizeLabel)
+            return sum + (base + adj) * Double(item.qtyPerPack)
+        }
+        return membersTotal + bundle.packagingCost
     }
 
     private func loadBundle() async {

@@ -268,6 +268,7 @@ struct ProductSizeDetail: Codable, Identifiable {
     let productId: UUID
     let productSku: String
     let productName: String
+    let productCategory: String?
     let sizeLabel: String
     let fabricVariantName: String?
     let reorderMinQty: Double?
@@ -295,6 +296,7 @@ struct ProductSizeDetail: Codable, Identifiable {
         case productId = "product_id"
         case productSku = "product_sku"
         case productName = "product_name"
+        case productCategory = "product_category"
         case sizeLabel = "size_label"
         case fabricVariantName = "fabric_variant_name"
         case reorderMinQty = "reorder_min_qty"
@@ -653,6 +655,9 @@ struct ProductBundleItem: Codable, Identifiable, Hashable {
     let bundleItemId: UUID
     var id: UUID { bundleItemId }
     let productSizeId: UUID
+    let productName: String
+    let productCategory: String?
+    let sellingPrice: Double?
     let sizeLabel: String
     let fabricVariantName: String?
     var qtyPerPack: Int
@@ -661,6 +666,9 @@ struct ProductBundleItem: Codable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case bundleItemId = "bundle_item_id"
         case productSizeId = "product_size_id"
+        case productName = "product_name"
+        case productCategory = "product_category"
+        case sellingPrice = "selling_price"
         case sizeLabel = "size_label"
         case fabricVariantName = "fabric_variant_name"
         case qtyPerPack = "qty_per_pack"
