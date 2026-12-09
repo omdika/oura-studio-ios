@@ -74,11 +74,17 @@ struct BundlePreviewSheet: View {
                     .padding(.horizontal)
                     .padding(.bottom, 20)
                 } else {
-                    ContentUnavailableView(
-                        "Bundling tidak ditemukan",
-                        systemImage: "square.fill.on.square.fill",
-                        description: Text("Tidak dapat memuat detail paket bundling.")
-                    )
+                    VStack(spacing: 12) {
+                        Image(systemName: "square.fill.on.square.fill")
+                            .font(.system(size: 50))
+                            .foregroundStyle(.secondary)
+                        Text("Bundling tidak ditemukan")
+                            .font(.title2.weight(.bold))
+                        Text("Tidak dapat memuat detail paket bundling.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 40)
                 }
             }
             .navigationTitle("Detail Paket")
