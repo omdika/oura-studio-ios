@@ -64,10 +64,10 @@ struct TambahProdukBaruSheet: View {
     @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
 
     private func eventAdjustment(for category: String?, sizeLabel: String) -> Double {
-        guard isEventActive else { return 0 }
-        return EventPriceAdjustmentHelper.adjustment(
-            category: category,
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: category,
             sizeLabel: sizeLabel,
+            isActive: isEventActive,
             scrunchie: eventAdjustmentScrunchie,
             pouch: eventAdjustmentPouch,
             all: eventAdjustmentAll
@@ -196,6 +196,9 @@ struct TambahProdukBaruSheet: View {
                     selectedMembers[scannedSize.id] = ProductBundleItem(
                         bundleItemId: UUID(),
                         productSizeId: scannedSize.id,
+                        productName: scannedSize.productName,
+                        productCategory: scannedSize.productCategory,
+                        sellingPrice: scannedSize.sellingPrice,
                         sizeLabel: scannedSize.sizeLabel,
                         fabricVariantName: scannedSize.fabricVariantName,
                         qtyPerPack: 1,
