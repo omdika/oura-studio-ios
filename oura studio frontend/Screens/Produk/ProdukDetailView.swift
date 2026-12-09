@@ -93,6 +93,8 @@ struct ProdukDetailView: View {
     @State private var errorMsg: String?
     @State private var isSavingProduct = false
     @State private var showBundlingSheet = false
+    @State private var bundleDetail: BundleOut? = nil
+    @State private var isLoadingBundle = false
 
     // v3.62: product-level gallery (max 9, index 0 = cover).
     @State private var gallery: [ProductImage] = []
@@ -129,7 +131,11 @@ struct ProdukDetailView: View {
             VStack(alignment: .leading, spacing: OuraTheme.Spacing.sectionGap) {
                 headerCard
                 gallerySection
-                sizesSection
+                if (currentProduct ?? product).isBundle {
+                    bundleContentSection
+                } else {
+                    sizesSection
+                }
                 if let err = errorMsg {
                     Text(err)
                         .font(.system(size: 13))
@@ -183,22 +189,25 @@ struct ProdukDetailView: View {
             currentProduct = product
             async let a: Void = loadSizes()
             async let b: Void = loadGallery()
-            _ = await (a, b)
+            async let c: Void = loadBundle()
+            _ = await (a, b, c)
         }
         .refreshable {
             await loadSizes()
             await loadGallery()
+            await loadBundle()
         }
-        .sheet(isPresented: $showAddSize, onDismiss: { Task { await loadSizes() } }) {
+        .sheet(isPresented: $showAddSize, onDismiss: { Task { await loadSizes(); await loadBundle() } }) {
             AddSizeSheet(productSku: product.sku, existingSizes: sizes, productName: (currentProduct ?? product).name)
         }
-        .sheet(isPresented: $showBundlingSheet, onDismiss: { Task { await loadSizes() } }) {
+        .sheet(isPresented: $showBundlingSheet, onDismiss: { Task { await loadSizes(); await loadBundle() } }) {
             TambahProdukBundlingSheet(
-                product: product,
+                product: currentProduct ?? product,
                 onSaved: {
-                    Task { await loadSizes() }
+                    Task { await loadSizes(); await loadBundle() }
                 }
             )
+            .environmentObject(api)
         }
         .sheet(isPresented: $isEditingProduct) {
             NavigationStack {
@@ -701,7 +710,111 @@ struct ProdukDetailView: View {
         }
     }
 
-    // MARK: - Sizes section (grouped by size label)
+    // MARK: - Bundle section (v3.96)
+
+    private var bundleContentSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Isi Paket Bundling")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(OuraTheme.Colors.textPrimary)
+                Spacer()
+                Button {
+                    showBundlingSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "pencil")
+                        Text("Ubah Bundling")
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(OuraTheme.Colors.accent)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let bundle = bundleDetail {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Biaya Pengemasan")
+                            .font(.system(size: 13))
+                            .foregroundStyle(OuraTheme.Colors.textSecondary)
+                        Spacer()
+                        Text(bundle.packagingCost.rupiahFormatted)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(OuraTheme.Colors.textPrimary)
+                    }
+                    HStack {
+                        Text("Stok Paket Tersedia")
+                            .font(.system(size: 13))
+                            .foregroundStyle(OuraTheme.Colors.textSecondary)
+                        Spacer()
+                        Text("\(bundleStock) paket")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(OuraTheme.Colors.accent)
+                    }
+
+                    Divider().overlay(OuraTheme.Colors.separator)
+
+                    Text("Anggota Paket:")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(OuraTheme.Colors.textTertiary)
+                        .textCase(.uppercase)
+
+                    if bundle.items.isEmpty {
+                        Text("Belum ada anggota paket.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(OuraTheme.Colors.textSecondary)
+                    } else {
+                        ForEach(bundle.items, id: \.bundleItemId) { item in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.sizeLabel + (item.fabricVariantName.map { " · \($0)" } ?? ""))
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(OuraTheme.Colors.textPrimary)
+                                    Text("Stok satuan: \(item.currentStockQty) pcs")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(OuraTheme.Colors.textTertiary)
+                                }
+                                Spacer()
+                                Text("× \(item.qtyPerPack) / paket")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(OuraTheme.Colors.textSecondary)
+                            }
+                            .padding(.vertical, 6)
+                            if item.bundleItemId != bundle.items.last?.bundleItemId {
+                                Divider().overlay(OuraTheme.Colors.separator.opacity(0.5))
+                            }
+                        }
+                    }
+                }
+            } else if isLoadingBundle {
+                HStack { Spacer(); ProgressView(); Spacer() }
+                    .padding(.vertical, 20)
+            } else {
+                Text("Gagal memuat detail bundling.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(OuraTheme.Colors.textSecondary)
+            }
+        }
+        .padding(OuraTheme.Spacing.cardPad)
+        .ouraCard()
+        .padding(.horizontal, OuraTheme.Spacing.horizontal)
+    }
+
+    private var bundleStock: Int {
+        guard let items = bundleDetail?.items, !items.isEmpty else { return 0 }
+        return items.reduce(Int.max) { current, item in
+            let availablePerPack = item.currentStockQty / max(item.qtyPerPack, 1)
+            return min(current, availablePerPack)
+        }
+    }
+
+    private func loadBundle() async {
+        guard (currentProduct ?? product).isBundle else { return }
+        isLoadingBundle = true
+        bundleDetail = try? await api.getProductBundle(sku: product.sku)
+        isLoadingBundle = false
+    }
 
     private var sizesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
