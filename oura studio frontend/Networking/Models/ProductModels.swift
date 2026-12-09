@@ -268,7 +268,7 @@ struct ProductSizeDetail: Codable, Identifiable {
     let productId: UUID
     let productSku: String
     let productName: String
-    let productCategory: String?
+    var productCategory: String? = nil
     let sizeLabel: String
     let fabricVariantName: String?
     let reorderMinQty: Double?
@@ -281,12 +281,12 @@ struct ProductSizeDetail: Codable, Identifiable {
     let sellingPrice: Double?
     let marginPct: Double?
     // Manual HPP fields — filled when product bypasses batch production flow
-    var manualHppFabric: Double?
-    var manualHppPooled: Double?
-    var manualHppHardware: Double?
-    var manualHppLabor: Double?
-    var manualHppOverhead: Double?
-    var images: [ProductSizeImage]?
+    var manualHppFabric: Double? = nil
+    var manualHppPooled: Double? = nil
+    var manualHppHardware: Double? = nil
+    var manualHppLabor: Double? = nil
+    var manualHppOverhead: Double? = nil
+    var images: [ProductSizeImage]? = nil
     // v3.96: dari produk induk — identifikasi bundling + biaya pengemasan.
     var isBundle: Bool = false
     var packagingCost: Double = 0
@@ -662,9 +662,9 @@ struct ProductBundleItem: Codable, Identifiable, Hashable {
     let bundleItemId: UUID
     var id: UUID { bundleItemId }
     let productSizeId: UUID
-    let productName: String
-    let productCategory: String?
-    let sellingPrice: Double?
+    var productName: String = ""
+    var productCategory: String? = nil
+    var sellingPrice: Double? = nil
     let sizeLabel: String
     let fabricVariantName: String?
     var qtyPerPack: Int
