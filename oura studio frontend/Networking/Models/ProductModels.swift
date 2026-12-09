@@ -474,6 +474,7 @@ extension ProductSizeDetail {
         }
         return ProductSizeDetail(
             id: s.id, productId: s.productId ?? productId,
+            productCategory: productCategory,
             productSku: s.productSku, productName: s.productName,
             sizeLabel: s.sizeLabel, fabricVariantName: s.fabricVariantName,
             reorderMinQty: reorderMinQty, isArchived: s.isArchived,
@@ -501,6 +502,7 @@ extension ProductSizeDetail {
         }
         return ProductSizeDetail(
             id: id, productId: productId,
+            productCategory: productCategory,
             productSku: productSku, productName: productName,
             sizeLabel: sizeLabel, fabricVariantName: fabricVariantName,
             reorderMinQty: reorderMinQty, isArchived: isArchived,
