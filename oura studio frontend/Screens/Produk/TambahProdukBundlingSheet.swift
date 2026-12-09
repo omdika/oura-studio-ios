@@ -324,6 +324,22 @@ struct TambahProdukBundlingSheet: View {
                 packagingCost: biayaPengemasan ?? 0
             )
 
+            // 1.5. Pastikan produk bundling memiliki minimal 1 ukuran (variasi) "Paket" agar bisa dicetak label, discan, & dicari
+            let existingSizes = (try? await api.getProductSizes(sku: product.sku)) ?? []
+            if existingSizes.isEmpty {
+                let sizeDetail = try await api.createProductSize(
+                    sku: product.sku,
+                    sizeLabel: "Paket"
+                )
+                if estimatedBundlePrice > 0 {
+                    _ = try? await api.patchProductSize(
+                        sku: product.sku,
+                        sizeId: sizeDetail.id,
+                        PatchProductSizeRequest(sellingPrice: estimatedBundlePrice)
+                    )
+                }
+            }
+
             // 2. Hapus anggota lama (jika ada) lalu tambah anggota baru
             //    Ambil bundle existing untuk dihapus dulu
             if let existing = try await api.getProductBundle(sku: product.sku) {

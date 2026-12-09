@@ -682,6 +682,19 @@ struct TambahProdukBaruSheet: View {
                 isBundle: true,
                 packagingCost: biayaPengemasan ?? 0
             )
+            // v3.96: Buat default product size "Paket" agar bisa dicetak label, discan, & dicari
+            let sizeDetail = try await api.createProductSize(
+                sku: prod.sku,
+                sizeLabel: "Paket"
+            )
+            if estimatedBundlePrice > 0 {
+                _ = try? await api.patchProductSize(
+                    sku: prod.sku,
+                    sizeId: sizeDetail.id,
+                    PatchProductSizeRequest(sellingPrice: estimatedBundlePrice)
+                )
+            }
+
             for item in selectedMembers.values {
                 _ = try await api.addBundleItem(
                     sku: prod.sku,

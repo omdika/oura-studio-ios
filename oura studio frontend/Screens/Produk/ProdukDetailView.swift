@@ -923,7 +923,27 @@ struct ProdukDetailView: View {
     private func loadSizes(quiet: Bool = false) async {
         if !quiet { isLoading = true }
         // Pass known product name to skip extra GET /products?page=1&limit=500 inside APIService.
-        sizes = (try? await api.getProductSizes(sku: product.sku, productName: (currentProduct ?? product).name)) ?? []
+        var fetchedSizes = (try? await api.getProductSizes(sku: product.sku, productName: (currentProduct ?? product).name)) ?? []
+        
+        let activeProduct = currentProduct ?? product
+        if activeProduct.isBundle && fetchedSizes.isEmpty {
+            let calcPrice = bundleEffectivePrice
+            if let sizeDetail = try? await api.createProductSize(
+                sku: product.sku,
+                sizeLabel: "Paket"
+            ) {
+                if calcPrice > 0 {
+                    _ = try? await api.patchProductSize(
+                        sku: product.sku,
+                        sizeId: sizeDetail.id,
+                        PatchProductSizeRequest(sellingPrice: calcPrice)
+                    )
+                }
+            }
+            fetchedSizes = (try? await api.getProductSizes(sku: product.sku, productName: activeProduct.name)) ?? []
+        }
+        
+        sizes = fetchedSizes
         if !quiet { isLoading = false }
     }
 

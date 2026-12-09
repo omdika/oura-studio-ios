@@ -69,9 +69,9 @@ struct ProdukListView: View {
         let active = products.filter { !$0.isArchived }
 
         // v3.87: Filter kategori — server-side via ?category=, difilter ulang client-side
-        // sebagai belt-and-suspenders untuk data yang sudah di-load.
+        // kecuali saat pencarian aktif (!searchText.isEmpty) agar pencarian universal mencakup semua kategori & bundling.
         let categoryFiltered = active.filter { product in
-            selectedCategory == .all || product.category?.lowercased() == selectedCategory.rawValue.lowercased()
+            (!searchText.isEmpty) || selectedCategory == .all || product.category?.lowercased() == selectedCategory.rawValue.lowercased()
         }
 
         let dateFiltered = categoryFiltered.filter { product in
@@ -808,11 +808,8 @@ struct ProdukListView: View {
             totalPages = 1
             hasMorePages = false
         } else if !searchText.isEmpty {
-            // v3.81: Pencarian via backend ?search=, hanya halaman 1 (bukan
-            // fetchAllProducts load-all-then-filter client-side). Backend sudah
-            // filter Product.name.ilike server-side, jadi list muncul cepat tanpa
-            // memuat semua halaman. Pagination tetap berjalan normal.
-            guard let resP = try? await api.getProducts(page: 1, limit: limit, search: searchText, category: selectedCategory.rawValue) else {
+            // v3.81: Pencarian via backend ?search=, tanpa batasan kategori agar pencarian universal mencakup bundling & semua kategori
+            guard let resP = try? await api.getProducts(page: 1, limit: limit, search: searchText, category: nil) else {
                 // Gagal jangan kosongkan cache yang tampil; stats masih di-set di bawah.
                 productStats = try? await statsFetched
                 return
@@ -916,7 +913,7 @@ struct ProdukListView: View {
             // v3.87: kirim parameter category untuk filter server-side.
             let resP = try await api.getProducts(page: nextPage, limit: limit,
                                                  search: searchText.isEmpty ? nil : searchText,
-                                                 category: selectedCategory.rawValue)
+                                                 category: searchText.isEmpty ? selectedCategory.rawValue : nil)
             if Task.isCancelled { return }
 
             let newProducts = resP.data.filter { newP in !products.contains(where: { $0.id == newP.id }) }
