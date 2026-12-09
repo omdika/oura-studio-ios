@@ -65,6 +65,7 @@ struct TambahProdukBundlingSheet: View {
     // MARK: Section 3 — Save state
     @State private var isSaving = false
     @State private var saveError: String?
+    @State private var initialBundleQty: Double? = 1
 
     private var canSave: Bool {
         !paketName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -72,6 +73,8 @@ struct TambahProdukBundlingSheet: View {
         && (biayaPengemasan ?? 0) >= 0
         && !selectedMembers.isEmpty
         && selectedMembers.values.allSatisfy { ($0.qtyPerPack ?? 1) >= 1 }
+        && (initialBundleQty ?? 0) >= 0
+        && (initialBundleQty ?? 0) <= Double(stokPaketTersedia)
     }
 
     private var stokPaketTersedia: Int {
@@ -207,11 +210,23 @@ struct TambahProdukBundlingSheet: View {
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(OuraTheme.Colors.accent)
                     }
-                    HStack {
-                        Text("Stok paket tersedia (perkiraan)")
-                        Spacer()
-                        Text("\(stokPaketTersedia) paket")
-                            .font(.subheadline.weight(.semibold))
+                    NumericInputField(
+                        label: "Jumlah Paket Awal",
+                        value: $initialBundleQty,
+                        unit: "paket"
+                    )
+                    if stokPaketTersedia == 0 {
+                        Text("⚠️ Tidak ada stok komponen yang cukup untuk membuat paket.")
+                            .font(.caption)
+                            .foregroundStyle(OuraTheme.Colors.warningText)
+                    } else if (initialBundleQty ?? 0) > Double(stokPaketTersedia) {
+                        Text("⚠️ Jumlah paket awal melebihi stok komponen tersedia (\(stokPaketTersedia) paket).")
+                            .font(.caption)
+                            .foregroundStyle(OuraTheme.Colors.warningText)
+                    } else {
+                        Text("Stok komponen mencukupi hingga \(stokPaketTersedia) paket.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     ForEach(Array(selectedMembers.values.sorted { $0.sizeLabel < $1.sizeLabel }), id: \.productSizeId) { item in
                         let baseP = item.sellingPrice ?? 0
@@ -355,6 +370,21 @@ struct TambahProdukBundlingSheet: View {
                     productSizeId: item.productSizeId,
                     qtyPerPack: item.qtyPerPack
                 )
+            }
+
+            // 4. Inisialisasi stok awal paket bundling & kurangi stok komponen
+            if let qty = initialBundleQty, qty > 0 {
+                let freshSizes = (try? await api.getProductSizes(sku: product.sku)) ?? []
+                if let bundleSize = freshSizes.first(where: { $0.sizeLabel == "Paket" }) {
+                    _ = try? await api.adjustStock(sku: product.sku, sizeId: bundleSize.id, qty: Int(qty), reason: "Produksi awal bundling")
+
+                    for item in selectedMembers.values {
+                        if let memberSize = allSizes.first(where: { $0.id == item.productSizeId }) {
+                            let deductQty = Int(qty) * item.qtyPerPack
+                            _ = try? await api.adjustStock(sku: memberSize.productSku, sizeId: item.productSizeId, qty: -deductQty, reason: "Dialokasikan ke bundling: \(paketName)")
+                        }
+                    }
+                }
             }
 
             await MainActor.run {

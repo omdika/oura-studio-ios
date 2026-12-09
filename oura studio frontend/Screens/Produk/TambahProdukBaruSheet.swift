@@ -53,6 +53,7 @@ struct TambahProdukBaruSheet: View {
     @State private var biayaPengemasan: Double? = nil
     @State private var allCatalogSizes: [ProductSizeDetail] = []
     @State private var selectedMembers: [UUID: ProductBundleItem] = [:]
+    @State private var initialBundleQty: Double? = 1
     @State private var searchMemberText = ""
     @State private var showQRScanner = false
     @State private var isLoadingCatalogSizes = false
@@ -87,7 +88,9 @@ struct TambahProdukBaruSheet: View {
         !productName.trimmingCharacters(in: .whitespaces).isEmpty &&
         !sku.trimmingCharacters(in: .whitespaces).isEmpty &&
         !selectedMembers.isEmpty &&
-        selectedMembers.values.allSatisfy { $0.qtyPerPack >= 1 }
+        selectedMembers.values.allSatisfy { $0.qtyPerPack >= 1 } &&
+        (initialBundleQty ?? 0) >= 0 &&
+        (initialBundleQty ?? 0) <= Double(stokPaketTersedia)
     }
 
     private var filteredCatalogSizes: [ProductSizeDetail] {
@@ -448,12 +451,23 @@ struct TambahProdukBaruSheet: View {
                                             .font(.subheadline.weight(.bold))
                                             .foregroundStyle(OuraTheme.Colors.accent)
                                     }
-                                    HStack {
-                                        Text("Stok paket tersedia (perkiraan)")
-                                        Spacer()
-                                        Text("\(stokPaketTersedia) paket")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(OuraTheme.Colors.accent)
+                                    NumericInputField(
+                                        label: "Jumlah Paket Awal",
+                                        value: $initialBundleQty,
+                                        unit: "paket"
+                                    )
+                                    if stokPaketTersedia == 0 {
+                                        Text("⚠️ Tidak ada stok komponen yang cukup untuk membuat paket.")
+                                            .font(.caption)
+                                            .foregroundStyle(OuraTheme.Colors.warningText)
+                                    } else if (initialBundleQty ?? 0) > Double(stokPaketTersedia) {
+                                        Text("⚠️ Jumlah paket awal melebihi stok komponen tersedia (\(stokPaketTersedia) paket).")
+                                            .font(.caption)
+                                            .foregroundStyle(OuraTheme.Colors.warningText)
+                                    } else {
+                                        Text("Stok komponen mencukupi hingga \(stokPaketTersedia) paket.")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
                                     Divider().overlay(OuraTheme.Colors.separator)
                                     ForEach(Array(selectedMembers.values.sorted { $0.sizeLabel < $1.sizeLabel }), id: \.productSizeId) { item in
@@ -701,6 +715,16 @@ struct TambahProdukBaruSheet: View {
                     productSizeId: item.productSizeId,
                     qtyPerPack: item.qtyPerPack
                 )
+            }
+
+            if let qty = initialBundleQty, qty > 0 {
+                _ = try? await api.adjustStock(sku: prod.sku, sizeId: sizeDetail.id, qty: Int(qty), reason: "Produksi awal bundling")
+                for item in selectedMembers.values {
+                    if let memberSize = allCatalogSizes.first(where: { $0.id == item.productSizeId }) {
+                        let deductQty = Int(qty) * item.qtyPerPack
+                        _ = try? await api.adjustStock(sku: memberSize.productSku, sizeId: item.productSizeId, qty: -deductQty, reason: "Dialokasikan ke bundling: \(productName)")
+                    }
+                }
             }
             QRCatalogStore.shared.invalidate()
             dismiss()
