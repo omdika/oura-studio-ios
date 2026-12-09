@@ -441,6 +441,7 @@ extension ProductSizeDetail {
         self.productId = productId
         self.productSku = slim.productSku
         self.productName = slim.productName
+        self.productCategory = nil
         self.sizeLabel = slim.sizeLabel
         self.fabricVariantName = slim.fabricVariantName
         self.reorderMinQty = nil
@@ -457,6 +458,8 @@ extension ProductSizeDetail {
         self.manualHppLabor = nil
         self.manualHppOverhead = nil
         self.images = nil
+        self.isBundle = false
+        self.packagingCost = 0
     }
 
     /// Terapkan field slim ke entri full cache. HPP/images/manual dipertahankan.
