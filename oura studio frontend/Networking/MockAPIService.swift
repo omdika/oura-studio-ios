@@ -87,6 +87,8 @@ class MockAPIService {
     private var _materialUsage: [UUID: [MaterialUsageEntry]] = [:]
     private var _products: [Product] = []
     private var _productSizes: [String: [ProductSizeDetail]] = [:]  // keyed by sku
+    // v3.96: mock storage for bundle items (keyed by bundleItemId)
+    private var _bundleItems: [UUID: ProductBundleItem] = [:]
     // v3.62: product-level galleries keyed by sku
     private var _productGalleries: [String: [ProductImage]] = [:]
     private var _patternSpecs: [PatternSpec] = []
@@ -803,6 +805,55 @@ class MockAPIService {
         let margin = (suggested - hpp) / suggested
         let markup = (suggested - hpp) / hpp
         return PriceAdvisorResponse(suggestedPrice: suggested, resultingMarginPct: margin, resultingMarkupPct: markup)
+    }
+
+    // MARK: - Produk Bundling (v3.96) — Mock
+
+    func patchProductBundle(sku: String, name: String, category: String?, isBundle: Bool?, packagingCost: Double?) async throws -> Product {
+        await delay()
+        guard let sizes = _productSizes[sku], let firstSize = sizes.first else {
+            throw APIError.serverError(404, "Produk tidak ditemukan")
+        }
+        let productId = firstSize.productId
+        var product = Product(id: productId, sku: sku, name: name,
+                              isArchived: false, createdAt: Date(),
+                              category: category ?? firstSize.productName.components(separatedBy: " · ").first ?? "")
+        product.isBundle = isBundle ?? false
+        product.packagingCost = packagingCost ?? 0
+        return product
+    }
+
+    func getProductBundle(sku: String) async throws -> BundleOut? {
+        await delay()
+        guard let sizes = _productSizes[sku], !sizes.isEmpty else {
+            return nil
+        }
+        let firstSize = sizes[0]
+        return BundleOut(productId: firstSize.productId, sku: sku, name: firstSize.productName,
+                         packagingCost: 0, isBundle: false, items: [])
+    }
+
+    func addBundleItem(sku: String, productSizeId: UUID, qtyPerPack: Int? = nil) async throws -> ProductBundleItem {
+        await delay()
+        let itemId = UUID()
+        let item = ProductBundleItem(bundleItemId: itemId,
+                                     productSizeId: productSizeId,
+                                     sizeLabel: "M",
+                                     fabricVariantName: nil,
+                                     qtyPerPack: qtyPerPack ?? 1,
+                                     currentStockQty: 0)
+        _bundleItems[itemId] = item
+        return item
+    }
+
+    func deleteBundleItem(sku: String, bundleItemId: UUID) async throws {
+        await delay()
+        _bundleItems.removeValue(forKey: bundleItemId)
+    }
+
+    func removeBundleFlag(sku: String) async throws -> Bool {
+        await delay()
+        return true
     }
 
     // MARK: - Pattern Specs
