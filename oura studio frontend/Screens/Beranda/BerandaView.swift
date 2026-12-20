@@ -9,6 +9,8 @@ struct BerandaView: View {
     @State private var isRefreshing = false
     @State private var lastRefresh: Date?
     @State private var errorMsg: String?
+    // v3.97: toggle sembunyikan total penjualan hari ini, config tersimpan di local device (UserDefaults).
+    @AppStorage("oura.dashboard.hideTodayRevenue") private var hideTodayRevenue: Bool = false
     @State private var showTambahPembelian = false
     @State private var showTambahPenjualan = false
     @State private var showScanJual = false
@@ -180,10 +182,21 @@ struct BerandaView: View {
                 .fill(OuraTheme.Colors.accentGradient)
 
             VStack(alignment: .leading, spacing: 0) {
-                Text("Pendapatan Hari Ini")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .padding(.bottom, 6)
+                HStack(alignment: .center, spacing: 6) {
+                    Text("Pendapatan Hari Ini")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                    Button {
+                        hideTodayRevenue.toggle()
+                    } label: {
+                        Image(systemName: hideTodayRevenue ? "eye.slash.fill" : "eye.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(hideTodayRevenue ? "Tampilkan pendapatan" : "Sembunyikan pendapatan")
+                }
+                .padding(.bottom, 6)
 
                 if isLoading && dashboard == nil {
                     RoundedRectangle(cornerRadius: 6)
@@ -191,11 +204,19 @@ struct BerandaView: View {
                         .frame(width: 180, height: 36)
                         .padding(.bottom, 14)
                 } else {
-                    Text((dashboard?.todayRevenue ?? 0).rupiahFormatted)
-                        .font(.system(size: 32, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .tracking(-0.5)
-                        .padding(.bottom, 14)
+                    if hideTodayRevenue {
+                        Text("*** disembunyikan")
+                            .font(.system(size: 32, weight: .heavy))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .tracking(-0.5)
+                            .padding(.bottom, 14)
+                    } else {
+                        Text((dashboard?.todayRevenue ?? 0).rupiahFormatted)
+                            .font(.system(size: 32, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .tracking(-0.5)
+                            .padding(.bottom, 14)
+                    }
                 }
 
                 Divider()
