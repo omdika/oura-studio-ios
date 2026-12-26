@@ -73,6 +73,24 @@ struct QRScannerSheet: View {
     @State private var isShowingPrintPreview = false
     @State private var resolvedSize: ProductSizeDetail? = nil
 
+    // Intercept harga event (logika sama dengan ProdukDetailView / ProdukListView / TambahPenjualanSheet,
+    // tidak ada logic baru). Satu sumber kebenaran di UserDefaults via @AppStorage kunci yang sama.
+    @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
+
+    /// Penyesuaian harga event untuk suatu ukuran (logic yang sudah ada di EventPriceAdjustmentHelper).
+    private func eventAdjustment(for size: ProductSizeDetail) -> Double {
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: size.productCategory,
+            sizeLabel: size.sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
+    }
+
     // Cart mode (sellOnly)
     @State private var cartItems: [CartItem] = []
     @State private var showCheckoutSheet = false
@@ -423,8 +441,17 @@ struct QRScannerSheet: View {
                     }
                     HStack(spacing: 16) {
                         Label("Stok: \(size.currentStockQty) pcs", systemImage: "cube.box")
-                        if let price = size.sellingPrice {
-                            Label(price.rupiahFormatted, systemImage: "tag")
+                        if let price = size.sellingPrice, price > 0 {
+                            // Harga yang ditampilkan = harga asli + intercept event, konsisten
+                            // dengan halaman detail produk, daftar produk, dan kasir.
+                            let displayPrice = price + eventAdjustment(for: size)
+                            Label(displayPrice.rupiahFormatted, systemImage: "tag")
+                                .foregroundStyle(OuraTheme.Colors.textPrimary)
+                            if isEventActive, eventAdjustment(for: size) > 0 {
+                                Text("Event +\(eventAdjustment(for: size).rupiahFormatted)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(OuraTheme.Colors.accent)
+                            }
                         }
                     }
                     .font(.system(size: 12))
