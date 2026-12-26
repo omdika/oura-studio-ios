@@ -171,6 +171,9 @@ struct PrintPreviewSheet: View {
             return
         }
 
+        // Harga yang dicetak ke label QR termal selalu harga asli (size.sellingPrice),
+        // bukan harga intercepted (asli + event adjustment). EventPriceAdjustmentHelper
+        // hanya dipakai di preview on-screen (ThermalLabelPreviewCard), tidak di jalur print.
         let priceForLabel: Double? = labelIncludePrice ? size.sellingPrice : nil
         tsplPrinterService.printLabel(
             // v3.69: payload label v2 (oura2 + harga) bila "Sertakan Harga" ON.

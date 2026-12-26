@@ -937,7 +937,10 @@ private struct QRPrintPreviewSheet: View {
         let selectedSizes = sizes.filter { selectedSizeIds.contains($0.id) }
         for size in selectedSizes {
             let qty = qtyPerSize[size.id] ?? 1
-            let priceForLabel: Double? = labelIncludePrice ? size.sellingPrice : nil
+            // Harga yang dicetak ke label QR termal selalu harga asli (size.sellingPrice),
+        // bukan harga intercepted (asli + event adjustment). Event interception hanya
+        // ditampilkan di preview on-screen, tidak ikut dicetak ke label QR termal.
+        let priceForLabel: Double? = labelIncludePrice ? size.sellingPrice : nil
             tsplPrinterService.printLabel(
                 // v3.69: payload label v2 (oura2 + harga) bila "Sertakan Harga" ON.
                 qrData: QRProductCache.qrPayload(
