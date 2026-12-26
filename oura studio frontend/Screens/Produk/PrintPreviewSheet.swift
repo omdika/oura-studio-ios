@@ -199,6 +199,24 @@ struct ThermalLabelPreviewCard: View {
     let qrImage: UIImage?
     @AppStorage("labelIncludePrice") private var labelIncludePrice: Bool = false
 
+    // Intercept harga event (logika sama dengan ProdukDetailView / ProdukListView / TambahPenjualanSheet,
+    // tidak ada logic baru). Satu sumber kebenaran di UserDefaults via @AppStorage kunci yang sama.
+    @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
+
+    /// Penyesuaian harga event untuk ukuran ini (logic yang sudah ada di EventPriceAdjustmentHelper).
+    private var eventAdjustment: Double {
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: size.productCategory,
+            sizeLabel: size.sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             // Left: QR Code (ukuran tidak diubah)
@@ -237,6 +255,12 @@ struct ThermalLabelPreviewCard: View {
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(OuraTheme.Colors.textPrimary)
                         .lineLimit(1)
+                    if isEventActive, eventAdjustment > 0 {
+                        Text("Event +\(eventAdjustment.rupiahFormatted)")
+                            .font(.system(size: 8))
+                            .foregroundStyle(OuraTheme.Colors.accent)
+                            .lineLimit(1)
+                    }
                 }
                 Text(size.sizeLabel)
                     .font(.system(size: 10, weight: .semibold))
