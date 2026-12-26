@@ -15,6 +15,25 @@ struct PrintPreviewSheet: View {
     @AppStorage("printerName") private var printerName: String = ""
     @AppStorage("labelIncludePrice") private var labelIncludePrice: Bool = false
 
+    // Intercept harga event (logika sama dengan ProdukDetailView / ProdukListView / TambahPenjualanSheet,
+    // tidak ada logic baru). Satu sumber kebenaran di UserDefaults via @AppStorage kunci yang sama.
+    @AppStorage("eventPriceAdjustmentActive") private var isEventActive: Bool = false
+    @AppStorage("eventPriceAdjustmentScrunchie") private var eventAdjustmentScrunchie: Double = 0.0
+    @AppStorage("eventPriceAdjustmentPouch") private var eventAdjustmentPouch: Double = 0.0
+    @AppStorage("eventPriceAdjustmentAll") private var eventAdjustmentAll: Double = 0.0
+
+    /// Penyesuaian harga event untuk suatu ukuran (logic yang sudah ada di EventPriceAdjustmentHelper).
+    /// Digunakan baik oleh printLabels (harga yang dicetak) maupun ThermalLabelPreviewCard (preview on-screen).
+    private func eventAdjustment(for size: ProductSizeDetail) -> Double {
+        EventPriceAdjustmentHelper.adjustment(
+            forCategory: size.productCategory,
+            sizeLabel: size.sizeLabel,
+            isActive: isEventActive,
+            scrunchie: eventAdjustmentScrunchie,
+            pouch: eventAdjustmentPouch,
+            all: eventAdjustmentAll)
+    }
+
     @State private var selectedSizeId: UUID?
     @State private var quantity: Int = 1
     @State private var errorMsg: String?
@@ -171,10 +190,9 @@ struct PrintPreviewSheet: View {
             return
         }
 
-        // Harga yang dicetak ke label QR termal selalu harga asli (size.sellingPrice),
-        // bukan harga intercepted (asli + event adjustment). EventPriceAdjustmentHelper
-        // hanya dipakai di preview on-screen (ThermalLabelPreviewCard), tidak di jalur print.
-        let priceForLabel: Double? = labelIncludePrice ? size.sellingPrice : nil
+        // Harga yang dicetak ke label QR termal = harga asli (size.sellingPrice) + intercept
+        // harga event (EventPriceAdjustmentHelper). Event ikut dicetak ke label QR termal.
+        let priceForLabel: Double? = labelIncludePrice ? ((size.sellingPrice ?? 0) + eventAdjustment(for: size)) : nil
         tsplPrinterService.printLabel(
             // v3.69: payload label v2 (oura2 + harga) bila "Sertakan Harga" ON.
             qrData: QRProductCache.qrPayload(
@@ -254,7 +272,10 @@ struct ThermalLabelPreviewCard: View {
                         .lineLimit(1)
                 }
                 if labelIncludePrice, let price = size.sellingPrice, price > 0 {
-                    Text(TSPLPrinterService.formatRupiah(price))
+                    // Harga yang ditampilkan di preview = harga asli + intercept event, konsisten
+                    // dengan yang akan dicetak ke label QR termal.
+                    let displayPrice = price + eventAdjustment
+                    Text(TSPLPrinterService.formatRupiah(displayPrice))
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(OuraTheme.Colors.textPrimary)
                         .lineLimit(1)
